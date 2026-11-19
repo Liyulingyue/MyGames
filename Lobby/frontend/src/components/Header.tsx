@@ -1,6 +1,8 @@
 import { useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { useGameStore } from '../store/gameStore'
+import { useAuthStore } from '../store/authStore'
+import AuthModal from './AuthModal'
 
 interface HeaderProps {
   title?: string
@@ -9,13 +11,27 @@ interface HeaderProps {
 
 export default function Header({ title = 'MyGames', showBack = false }: HeaderProps) {
   const { connected, latency, connect, disconnect, roomId, playerName, setPlayerName } = useGameStore()
+  const user = useAuthStore((s) => s.user)
+  const openModal = useAuthStore((s) => s.openModal)
+  const logout = useAuthStore((s) => s.logout)
 
+  // 恢复会话 + 同步玩家名
   useEffect(() => {
+    useAuthStore.getState().init()
     const stored = sessionStorage.getItem('playerName')
-    if (stored) {
+    if (stored && !useAuthStore.getState().user) {
       setPlayerName(stored)
     }
-  }, [setPlayerName])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // 登录后玩家名 = 用户名
+  useEffect(() => {
+    if (user && playerName !== user.username) {
+      setPlayerName(user.username)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user])
 
   const handleConnect = () => {
     if (connected) {
@@ -47,17 +63,23 @@ export default function Header({ title = 'MyGames', showBack = false }: HeaderPr
         </div>
         <div className="flex items-center gap-4">
           <div className="flex items-center gap-3">
-            <input
-              type="text"
-              value={playerName}
-              onChange={e => setPlayerName(e.target.value)}
-              placeholder="玩家名称"
-              className="px-4 py-2 rounded-xl bg-slate-800/80 border border-slate-700 text-slate-100 placeholder-slate-500 text-sm w-32 focus:border-sky-500 focus:outline-none transition-colors"
-            />
+            {user ? (
+              <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary-50 border border-primary-200 text-primary-700 text-sm font-bold">
+                👤 {user.username}
+              </span>
+            ) : (
+              <input
+                type="text"
+                value={playerName}
+                onChange={e => setPlayerName(e.target.value)}
+                placeholder="玩家名称"
+                className="input-field px-4 py-2 rounded-xl text-sm w-32"
+              />
+            )}
             <button
               onClick={handleConnect}
               className={`px-4 py-2 rounded-xl font-bold text-white text-sm whitespace-nowrap ${
-                connected ? 'bg-slate-700 hover:bg-slate-600' : 'btn-primary'
+                connected ? 'bg-slate-400 hover:bg-slate-500' : 'btn-primary'
               }`}
             >
               {connected ? '断开连接' : '连接服务器'}
@@ -69,17 +91,31 @@ export default function Header({ title = 'MyGames', showBack = false }: HeaderPr
                 {connected ? '🟢 已连接' : '🔴 未连接'}
               </span>
               {connected && roomId && (
-                <span className="text-xs text-slate-400 mt-1 font-medium">房间: {roomId.slice(0, 8)}</span>
+                <span className="text-xs text-gray-500 mt-1 font-medium">房间: {roomId.slice(0, 8)}</span>
               )}
             </div>
           </div>
           {connected && latency !== null && (
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-sky-500/10 border border-sky-500/30">
-              <span className="text-sky-300 font-semibold text-sm">延迟: {latency}ms</span>
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-blue-50 border border-blue-200">
+              <span className="text-blue-600 font-semibold text-sm">延迟: {latency}ms</span>
             </div>
+          )}
+          {/* 账号区 */}
+          {user ? (
+            <button
+              onClick={() => logout()}
+              className="px-3 py-2 rounded-xl text-sm text-gray-500 hover:text-gray-700 hover:bg-gray-100 transition-colors"
+            >
+              退出
+            </button>
+          ) : (
+            <button onClick={openModal} className="btn-secondary px-4 py-2 rounded-xl text-sm font-bold">
+              登录 / 注册
+            </button>
           )}
         </div>
       </div>
+      <AuthModal />
     </header>
   )
 }

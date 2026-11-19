@@ -4,141 +4,122 @@
 @tailwind components;
 @tailwind utilities;
 
-/* ============ 暗色街机主题 ============ */
+/* ============ 亮色游戏大厅（4399 风） ============ */
 
 body {
   font-family: 'Poppins', 'Microsoft YaHei', sans-serif;
-  background: #0b1120;
-  color: #e2e8f0;
+  background: #f4f6fb;
   min-height: 100vh;
 }
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-track { background: #0b1120; }
-::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 6px; }
-::-webkit-scrollbar-thumb:hover { background: #334155; }
+::-webkit-scrollbar-track { background: #f1f3f9; }
+::-webkit-scrollbar-thumb { background: #d4dbe8; border-radius: 6px; }
+::-webkit-scrollbar-thumb:hover { background: #b9c4d8; }
 
 .bg-grid {
   background-image:
-    linear-gradient(rgba(56, 189, 248, 0.045) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(56, 189, 248, 0.045) 1px, transparent 1px);
-  background-size: 42px 42px;
+    linear-gradient(rgba(59, 130, 246, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(59, 130, 246, 0.035) 1px, transparent 1px);
+  background-size: 40px 40px;
 }
 
 .glass-card {
-  background: rgba(15, 23, 42, 0.72);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(56, 189, 248, 0.12);
+  background: rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(59, 130, 246, 0.1);
 }
 
-/* 游戏海报卡：暗底 + 悬浮霓虹辉光 + 扫光 */
+/* 游戏卡（4399 风：紧凑瓦片，悬浮抬升） */
 .game-card {
-  background: linear-gradient(160deg, #101a2e 0%, #0d1425 100%);
-  border: 1px solid rgba(56, 189, 248, 0.14);
-  transition: all 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+  background: #ffffff;
+  border: 1px solid rgba(59, 130, 246, 0.12);
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
   position: relative;
   overflow: hidden;
+  cursor: pointer;
 }
 
 .game-card:hover {
-  transform: translateY(-8px) scale(1.01);
-  border-color: rgba(56, 189, 248, 0.55);
-  box-shadow:
-    0 0 0 1px rgba(56, 189, 248, 0.25),
-    0 18px 50px rgba(56, 189, 248, 0.22),
-    0 8px 24px rgba(0, 0, 0, 0.5);
+  transform: translateY(-5px);
+  border-color: rgba(59, 130, 246, 0.45);
+  box-shadow: 0 14px 34px rgba(59, 130, 246, 0.18);
 }
-
-.game-card::after {
-  /* 悬浮扫光 */
-  content: '';
-  position: absolute;
-  top: 0; left: -80%;
-  width: 60%; height: 100%;
-  background: linear-gradient(105deg, transparent 0%, rgba(255,255,255,0.14) 50%, transparent 100%);
-  transform: skewX(-18deg);
-  transition: left 0.6s ease;
-  pointer-events: none;
-}
-
-.game-card:hover::after { left: 130%; }
 
 .game-card:hover .game-icon {
-  transform: scale(1.18) rotate(-6deg);
-  filter: drop-shadow(0 0 18px rgba(56, 189, 248, 0.55));
+  transform: scale(1.15) rotate(4deg);
 }
 
 .game-icon {
-  transition: all 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .btn-primary {
-  background: linear-gradient(135deg, #0ea5e9 0%, #6366f1 100%);
-  box-shadow: 0 4px 18px rgba(56, 189, 248, 0.35);
+  background: linear-gradient(135deg, #3b82f6 0%, #6366f1 100%);
+  box-shadow: 0 4px 15px rgba(59, 130, 246, 0.35);
   transition: all 0.3s ease;
 }
 
 .btn-primary:hover {
   transform: translateY(-2px);
-  box-shadow: 0 8px 28px rgba(99, 102, 241, 0.55);
+  box-shadow: 0 8px 25px rgba(59, 130, 246, 0.5);
 }
 
 .btn-primary:active { transform: translateY(0); }
 
 .btn-secondary {
-  background: rgba(56, 189, 248, 0.08);
-  border: 1px solid rgba(56, 189, 248, 0.25);
-  color: #7dd3fc;
+  background: rgba(59, 130, 246, 0.08);
+  border: 1px solid rgba(59, 130, 246, 0.2);
+  color: #1d4ed8;
   transition: all 0.3s ease;
 }
 
 .btn-secondary:hover {
-  background: rgba(56, 189, 248, 0.16);
-  border-color: rgba(56, 189, 248, 0.5);
+  background: rgba(59, 130, 246, 0.15);
+  border-color: rgba(59, 130, 246, 0.45);
 }
 
 .input-field {
-  background: rgba(15, 23, 42, 0.8);
-  border: 2px solid rgba(56, 189, 248, 0.18);
-  color: #e2e8f0;
+  background: rgba(255, 255, 255, 0.95);
+  border: 2px solid rgba(59, 130, 246, 0.15);
+  color: #1e293b;
   transition: all 0.3s ease;
 }
 
 .input-field:focus {
-  border-color: rgba(56, 189, 248, 0.55);
-  box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.12);
+  border-color: rgba(59, 130, 246, 0.5);
+  box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.1);
   outline: none;
 }
 
 .text-gradient {
-  background: linear-gradient(120deg, #38bdf8 0%, #818cf8 45%, #e879f9 100%);
+  background: linear-gradient(135deg, #2563eb 0%, #7c3aed 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
 }
 
 .header-gradient {
-  background: rgba(11, 17, 32, 0.85);
-  backdrop-filter: blur(14px);
-  border-bottom: 1px solid rgba(56, 189, 248, 0.14);
+  background: linear-gradient(135deg, #ffffff 0%, #f4f6fb 100%);
+  border-bottom: 1px solid rgba(59, 130, 246, 0.12);
 }
 
 .badge-success {
-  background: rgba(34, 197, 94, 0.14);
-  color: #4ade80;
+  background: #dcfce7;
+  color: #15803d;
   border: 1px solid rgba(34, 197, 94, 0.35);
 }
 
 .badge-disconnected {
-  background: rgba(239, 68, 68, 0.14);
-  color: #f87171;
+  background: #fee2e2;
+  color: #b91c1c;
   border: 1px solid rgba(239, 68, 68, 0.35);
 }
 
 .player-count-badge {
-  background: rgba(56, 189, 248, 0.12);
-  color: #7dd3fc;
-  border: 1px solid rgba(56, 189, 248, 0.3);
+  background: linear-gradient(135deg, #dbeafe 0%, #bfdbfe 100%);
+  color: #1e40af;
+  border: 1px solid rgba(59, 130, 246, 0.2);
 }
 
 .floating-shapes {
@@ -150,12 +131,12 @@ body {
   z-index: 0;
 }
 
-.shape { position: absolute; opacity: 0.10; filter: blur(2px); }
+.shape { position: absolute; opacity: 0.08; }
 
 .shape-1 {
   top: 5%; right: 5%;
   width: 300px; height: 300px;
-  background: linear-gradient(135deg, #0ea5e9, #8b5cf6);
+  background: linear-gradient(135deg, #3b82f6, #8b5cf6);
   border-radius: 30% 70% 70% 30% / 30% 30% 70% 70%;
   animation: float 8s ease-in-out infinite;
 }
@@ -185,62 +166,41 @@ body {
 .section-line {
   width: 4px;
   height: 28px;
-  background: linear-gradient(180deg, #38bdf8, #a78bfa);
+  background: linear-gradient(180deg, #3b82f6, #8b5cf6);
   border-radius: 2px;
-  box-shadow: 0 0 12px rgba(56, 189, 248, 0.6);
 }
 
-/* ============ 大厅动效 ============ */
-
-/* Hero 流动渐变 */
-.hero-animated {
-  background: linear-gradient(115deg, #0c4a6e 0%, #4c1d95 35%, #831843 65%, #0c4a6e 100%);
-  background-size: 220% 220%;
-  animation: heroShift 16s ease infinite;
-}
-
-@keyframes heroShift {
-  0%, 100% { background-position: 0% 50%; }
-  50% { background-position: 100% 50%; }
-}
-
-/* Hero 漂浮元素 */
-.float-icon {
-  position: absolute;
-  animation: floatY 6s ease-in-out infinite;
-  user-select: none;
-  pointer-events: none;
-}
-
-@keyframes floatY {
-  0%, 100% { transform: translateY(0) rotate(-4deg); }
-  50% { transform: translateY(-16px) rotate(6deg); }
-}
-
-/* 卡片入场 */
+/* 入场动画（游戏卡片错峰浮起） */
 .rise-in {
   opacity: 0;
-  animation: riseIn 0.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: riseIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 @keyframes riseIn {
-  from { opacity: 0; transform: translateY(18px) scale(0.98); }
+  from { opacity: 0; transform: translateY(16px) scale(0.98); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-/* 数字脉冲 */
-.pulse-num {
-  animation: pulseNum 2.4s ease-in-out infinite;
+/* 卡片悬浮扫光 */
+.shine {
+  position: relative;
+  overflow: hidden;
 }
 
-@keyframes pulseNum {
-  0%, 100% { text-shadow: 0 0 12px rgba(56, 189, 248, 0.35); }
-  50% { text-shadow: 0 0 26px rgba(56, 189, 248, 0.75); }
+.shine::after {
+  content: '';
+  position: absolute;
+  top: 0; left: -80%;
+  width: 55%; height: 100%;
+  background: linear-gradient(105deg, transparent 0%, rgba(255, 255, 255, 0.35) 50%, transparent 100%);
+  transform: skewX(-18deg);
+  transition: left 0.55s ease;
+  pointer-events: none;
 }
+
+.shine:hover::after { left: 135%; }
 
 @media (prefers-reduced-motion: reduce) {
-  .hero-animated, .float-icon, .rise-in, .pulse-num, .shape {
-    animation: none !important;
-  }
+  .rise-in, .shape { animation: none !important; }
   .rise-in { opacity: 1; }
 }

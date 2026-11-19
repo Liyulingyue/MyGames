@@ -1,8 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+/**
+ * 大厅首页 —— 4399 风格：分类筛选 + 紧凑游戏瓦片墙（滚动浏览）+ 侧栏（实时房间 / 排行榜）。
+ * 点击游戏 → /game/:id 详情页，再决定是否开局。
+ */
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Header, Layout } from '../components'
 import { useGameStore } from '../store/gameStore'
 import { GAMES, findGame, launchPathOf, type GameEntry } from '../games/registry'
+import { useAuthStore } from '../store/authStore'
 
 interface LiveRoom {
   id: string
@@ -16,91 +21,126 @@ interface LeaderRow {
   score: number
 }
 
-/** 数字滚动动画 */
-function useCountUp(target: number, durationMs = 700): number {
-  const [value, setValue] = useState(target)
-  const fromRef = useRef(target)
-  useEffect(() => {
-    const from = fromRef.current
-    if (from === target) return
-    const start = performance.now()
-    let raf = 0
-    const tick = (now: number) => {
-      const t = Math.min(1, (now - start) / durationMs)
-      const eased = 1 - Math.pow(1 - t, 3)
-      setValue(Math.round(from + (target - from) * eased))
-      if (t < 1) raf = requestAnimationFrame(tick)
-      else fromRef.current = target
-    }
-    raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
-  }, [target, durationMs])
-  return value
-}
+const CATS = ['全部', '多人', '体感', '外接']
 
-function StatChip({ label, value }: { label: string; value: number }) {
-  const shown = useCountUp(value)
-  return (
-    <div className="px-5 py-3 rounded-2xl bg-white/10 backdrop-blur border border-white/15 text-white text-center min-w-28">
-      <p className="text-3xl font-extrabold pulse-num font-mono">{shown}</p>
-      <p className="text-xs text-white/80 mt-0.5">{label}</p>
-    </div>
-  )
-}
-
-function PosterCard({ game, index, onPlay }: { game: GameEntry; index: number; onPlay: (g: GameEntry) => void }) {
+function GameTile({ game, index, onOpen }: { game: GameEntry; index: number; onOpen: (g: GameEntry) => void }) {
   return (
     <div
-      onClick={() => onPlay(game)}
-      className="game-card rounded-3xl cursor-pointer group rise-in"
-      style={{ animationDelay: `${index * 70}ms` }}
+      onClick={() => onOpen(game)}
+      className="game-card rounded-2xl rise-in"
+      style={{ animationDelay: `${Math.min(index, 10) * 45}ms` }}
     >
-      {/* 海报区 */}
-      <div className={`relative h-40 bg-gradient-to-br ${game.gradient} flex items-center justify-center`}>
+      {/* 缩略图区 */}
+      <div className={`shine relative h-28 bg-gradient-to-br ${game.gradient} flex items-center justify-center`}>
         <div className="absolute inset-0 bg-grid opacity-40" />
-        <span className="game-icon text-7xl drop-shadow-lg relative z-10">{game.icon}</span>
-        <span className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-black/40 backdrop-blur text-white text-xs font-bold">
-          {game.players} 人
+        <span className="game-icon text-5xl drop-shadow-md relative z-10">{game.icon}</span>
+        <span className="absolute top-2 right-2 px-2 py-0.5 rounded-md bg-black/30 backdrop-blur text-white text-[11px] font-bold">
+          {game.players}人
         </span>
-        {game.kind === 'external' ? (
-          <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-white/25 backdrop-blur text-white text-xs font-bold">
-            🔗 外接
+        {game.kind === 'external' && (
+          <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-white/30 backdrop-blur text-white text-[11px] font-bold">
+            外接
           </span>
-        ) : game.id === 'snake-arena' ? (
-          <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-yellow-300 text-yellow-900 text-xs font-bold shadow">
-            🆕 多人联机
+        )}
+        {game.supportsRoomJoin && (
+          <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded-md bg-green-500/90 text-white text-[11px] font-bold">
+            可联机
           </span>
-        ) : null}
+        )}
       </div>
-      {/* 信息区 */}
-      <div className="p-5">
-        <h3 className="text-lg font-bold text-slate-100 group-hover:text-sky-300 transition-colors">
-          {game.name}
-        </h3>
-        <p
-          className="text-slate-400 text-sm mt-1 leading-relaxed"
-          style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}
-        >
-          {game.description}
-        </p>
-        <div className="flex flex-wrap gap-1.5 mt-3 mb-4">
-          {game.features?.slice(0, 3).map((f) => (
-            <span key={f} className="px-2 py-0.5 bg-slate-800/80 text-slate-400 rounded-full text-xs">
-              {f}
-            </span>
-          ))}
-        </div>
-        <button className="btn-primary w-full py-2.5 rounded-xl text-white font-bold text-sm">开始游戏 →</button>
+      {/* 名称区 */}
+      <div className="px-3 py-2.5 text-center">
+        <p className="text-sm font-bold text-gray-800 truncate group-hover:text-primary-600">{game.name}</p>
+        <p className="text-[11px] text-gray-400 mt-0.5 truncate">{game.cats.join(' · ')}</p>
       </div>
     </div>
   )
 }
 
-const MEDALS = ['🥇', '🥈', '🥉']
+/** 侧栏：实时房间（可加入）+ 排行榜 */
+function Sidebar({ rooms, leaders }: { rooms: LiveRoom[]; leaders: LeaderRow[] }) {
+  const navigate = useNavigate()
+  const playerName = useGameStore((s) => s.playerName)
+
+  const handleJoin = (room: LiveRoom) => {
+    const game = findGame(room.game_type)
+    if (!game?.supportsRoomJoin) return
+    navigate(`${launchPathOf(game, playerName)}&room=${encodeURIComponent(room.id)}`)
+  }
+
+  return (
+    <aside className="w-72 flex-shrink-0 space-y-4 hidden xl:block">
+      <div className="glass-card rounded-2xl p-4">
+        <p className="font-bold text-gray-700 flex items-center gap-2 mb-3">
+          <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" /> 实时房间
+        </p>
+        {rooms.length === 0 ? (
+          <p className="text-gray-400 text-xs leading-relaxed">
+            暂无在线房间。
+            <br />
+            开一局 Snake Arena，好友就能在这里看到你的房间并一键加入。
+          </p>
+        ) : (
+          <div className="space-y-2.5">
+            {rooms.map((r) => {
+              const game = findGame(r.game_type)
+              const joinable = !!game?.supportsRoomJoin
+              return (
+                <div key={r.id} className="flex items-center gap-2 bg-gray-50 rounded-xl px-3 py-2.5 border border-gray-100">
+                  <span className="text-lg">{game?.icon ?? '🎮'}</span>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs font-bold text-gray-700 truncate">{game?.name ?? r.game_type}</p>
+                    <p className="text-[11px] text-gray-400 font-mono">
+                      {r.player_count}/{r.max_players} · {r.id.slice(0, 8)}
+                    </p>
+                  </div>
+                  {joinable && (
+                    <button onClick={() => handleJoin(r)} className="btn-primary px-2.5 py-1 rounded-lg text-white text-xs font-bold">
+                      加入
+                    </button>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </div>
+
+      <div className="glass-card rounded-2xl p-4">
+        <p className="font-bold text-gray-700 flex items-center gap-2 mb-3">🏆 排行榜 · Snake Arena</p>
+        {leaders.length === 0 ? (
+          <p className="text-gray-400 text-xs leading-relaxed">还没有成绩记录 —— 打一局 Snake Arena，第一名就是你。</p>
+        ) : (
+          <div className="space-y-2">
+            {leaders.slice(0, 8).map((e, i) => (
+              <div key={i} className="flex items-center gap-2 text-sm">
+                <span className="w-6 text-center">{['🥇', '🥈', '🥉'][i] ?? `${i + 1}.`}</span>
+                <span className="flex-1 truncate text-gray-600">{e.player}</span>
+                <span className="text-primary-600 font-bold font-mono">{e.score}</span>
+              </div>
+            ))}
+          </div>
+        )}
+        <p className="text-[11px] text-gray-400 mt-3">成绩由对局结束自动上报，永久保存在服务器数据库。</p>
+      </div>
+
+      <div className="glass-card rounded-2xl p-4">
+        <p className="font-bold text-gray-700 mb-2">💡 大厅玩法</p>
+        <ul className="text-xs text-gray-500 space-y-1.5 leading-relaxed">
+          <li>· 点击游戏卡片查看详情</li>
+          <li>· 开局后房间出现在左上"实时房间"</li>
+          <li>· 好友点"加入"即可进入同一房间</li>
+          <li>· 外接游戏（🏓 乒乓）从自己的窗口启动</li>
+        </ul>
+      </div>
+    </aside>
+  )
+}
 
 export default function Home() {
-  const playerName = useGameStore((state) => state.playerName)
+  const user = useAuthStore((s) => s.user)
   const navigate = useNavigate()
+  const [cat, setCat] = useState('全部')
   const [rooms, setRooms] = useState<LiveRoom[]>([])
   const [leaders, setLeaders] = useState<LeaderRow[]>([])
 
@@ -131,7 +171,7 @@ export default function Home() {
     }
   }, [])
 
-  // Snake Arena 排行榜：10s 轮询
+  // 排行榜：10s 轮询
   useEffect(() => {
     let alive = true
     const poll = () =>
@@ -147,127 +187,57 @@ export default function Home() {
     }
   }, [])
 
-  const handlePlay = (game: GameEntry) => {
-    if (game.kind === 'external') {
-      window.location.assign(`/games/ext/${game.id}`)
-    } else {
-      navigate(launchPathOf(game, playerName))
-    }
-  }
-
-  const handleJoin = (room: LiveRoom) => {
-    const game = findGame(room.game_type)
-    if (!game || !game.supportsRoomJoin) return
-    navigate(`${launchPathOf(game, playerName)}&room=${encodeURIComponent(room.id)}`)
-  }
-
-  const playersOnline = rooms.reduce((sum, r) => sum + r.player_count, 0)
+  const handleOpen = (game: GameEntry) => navigate(`/game/${game.id}`)
+  const filtered = cat === '全部' ? GAMES : GAMES.filter((g) => g.cats.includes(cat))
 
   return (
     <Layout>
       <Header />
 
-      <main className="pb-12">
-        {/* ===== Hero ===== */}
-        <section className="mx-8 mt-6 rounded-3xl overflow-hidden relative hero-animated shadow-2xl border border-white/10">
-          <div className="absolute inset-0 bg-grid opacity-30" />
-          <span className="float-icon right-[10%] top-5 text-7xl opacity-30">🏓</span>
-          <span className="float-icon right-[22%] bottom-3 text-6xl opacity-25" style={{ animationDelay: '1.2s' }}>
-            🏎️
-          </span>
-          <span className="float-icon left-[46%] top-2 text-5xl opacity-25" style={{ animationDelay: '2.1s' }}>
-            🎯
-          </span>
-          <span className="float-icon right-[38%] top-8 text-4xl opacity-20" style={{ animationDelay: '0.6s' }}>
-            🕹️
-          </span>
-          <div className="relative z-10 px-10 py-10 flex items-center justify-between gap-6 flex-wrap">
-            <div>
-              <h1 className="text-5xl font-extrabold text-white tracking-tight drop-shadow-[0_2px_20px_rgba(0,0,0,0.35)]">
-                🎮 MyGames 游戏大厅
-              </h1>
-              <p className="text-white/85 mt-3 text-lg">即点即玩 · 多人联机 · 体感对战 —— 内置游戏与外部精品一网打尽</p>
-            </div>
-            <div className="flex gap-3">
-              <StatChip label="可玩游戏" value={GAMES.length} />
-              <StatChip label="在线房间" value={rooms.length} />
-              <StatChip label="对局中玩家" value={playersOnline} />
-            </div>
-          </div>
-        </section>
-
-        {/* ===== 实时房间（可加入） ===== */}
-        <section className="mx-8 mt-6 glass-card rounded-2xl px-6 py-4 flex items-center gap-4 flex-wrap">
-          <span className="font-bold text-slate-200 flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" /> 实时房间
-          </span>
-          {rooms.length === 0 ? (
-            <span className="text-slate-500 text-sm">暂无在线房间 —— 开一局 Snake Arena，好友即可在这里看到并加入你的房间</span>
-          ) : (
-            rooms.map((r) => {
-              const game = findGame(r.game_type)
-              const joinable = !!game?.supportsRoomJoin
-              return (
-                <span
-                  key={r.id}
-                  className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-slate-900/70 border border-sky-500/20"
-                >
-                  <span className="text-lg">{game?.icon ?? '🎮'}</span>
-                  <span className="text-sm text-slate-300">
-                    {game?.name ?? r.game_type}
-                    <span className="font-mono text-slate-500 ml-1.5 text-xs">{r.id.slice(0, 8)}</span>
-                  </span>
-                  <span className="player-count-badge px-2 py-0.5 rounded-full text-xs font-bold">
-                    {r.player_count}/{r.max_players}
-                  </span>
-                  {joinable ? (
-                    <button
-                      onClick={() => handleJoin(r)}
-                      className="btn-secondary px-3 py-1 rounded-lg text-xs font-bold"
-                    >
-                      加入 →
-                    </button>
-                  ) : (
-                    <span className="text-slate-500 text-xs">观战中</span>
-                  )}
-                </span>
-              )
-            })
-          )}
-        </section>
-
-        {/* ===== 排行榜 ===== */}
-        {leaders.length > 0 && (
-          <section className="mx-8 mt-6 glass-card rounded-2xl px-6 py-4">
-            <span className="font-bold text-slate-200 flex items-center gap-2">
-              🏆 Snake Arena 排行榜
-            </span>
-            <div className="flex gap-6 mt-3 flex-wrap">
-              {leaders.slice(0, 5).map((e, i) => (
-                <span key={i} className="flex items-center gap-2 text-sm">
-                  <span>{MEDALS[i] ?? `${i + 1}.`}</span>
-                  <span className="text-slate-300">{e.player}</span>
-                  <span className="text-sky-300 font-bold font-mono">{e.score}</span>
-                </span>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {/* ===== 海报墙 ===== */}
-        <section className="mx-8 mt-8">
-          <div className="flex items-center gap-4 mb-5">
+      <main className="max-w-7xl mx-auto px-6 pb-12">
+        {/* 顶部：标题 + 分类筛选 */}
+        <div className="pt-7 pb-4 flex items-center justify-between flex-wrap gap-3">
+          <div className="flex items-center gap-4">
             <div className="section-line" />
-            <h2 className="text-2xl font-bold text-slate-100">游戏墙</h2>
+            <h1 className="text-2xl font-extrabold text-gray-800">游戏大厅</h1>
+            <span className="text-gray-400 text-sm">{GAMES.length} 款游戏</span>
+            {user && (
+              <span className="px-3 py-1 rounded-full bg-green-50 border border-green-200 text-green-700 text-xs font-bold">
+                👤 {user.username}
+              </span>
+            )}
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
-            {GAMES.map((game, i) => (
-              <PosterCard key={game.id} game={game} index={i} onPlay={handlePlay} />
+          <div className="flex gap-2">
+            {CATS.map((c) => (
+              <button
+                key={c}
+                onClick={() => setCat(c)}
+                className={`px-4 py-1.5 rounded-full text-sm font-bold transition-all ${
+                  cat === c
+                    ? 'btn-primary text-white'
+                    : 'bg-white text-gray-500 border border-gray-200 hover:border-primary-300 hover:text-primary-600'
+                }`}
+              >
+                {c}
+              </button>
             ))}
           </div>
-        </section>
+        </div>
 
-        <footer className="mt-12 text-center text-slate-500 text-sm">
+        {/* 游戏墙 + 侧栏 */}
+        <div className="flex gap-6 items-start">
+          <div className="flex-1 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-4 gap-4">
+            {filtered.map((game, i) => (
+              <GameTile key={game.id} game={game} index={i} onOpen={handleOpen} />
+            ))}
+            {filtered.length === 0 && (
+              <p className="text-gray-400 text-sm col-span-full py-10 text-center">这个分类下还没有游戏</p>
+            )}
+          </div>
+          <Sidebar rooms={rooms} leaders={leaders} />
+        </div>
+
+        <footer className="mt-12 text-center text-gray-400 text-sm">
           <p>MyGames · AI 游戏平台</p>
         </footer>
       </main>

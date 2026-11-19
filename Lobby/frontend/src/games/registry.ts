@@ -22,6 +22,8 @@ export interface GameEntry {
   features?: string[]
   /** 支持 ?room= 定向进房（大厅"实时房间"加入按钮） */
   supportsRoomJoin?: boolean
+  /** 分类标签（大厅筛选） */
+  cats: string[]
 }
 
 export const GAMES: GameEntry[] = [
@@ -36,6 +38,7 @@ export const GAMES: GameEntry[] = [
     path: '/games/snake-arena',
     instructions: ['方向键 / WASD 控制转向', '吃食物得分，撞墙撞蛇会死亡', '90 秒一局，死后 2 秒复活', '房主是权威主机，其他人输入经大厅中继', '支持单人练习，也可以开房间真人对战'],
     features: ['多人实时', '主机权威', '断线重连', '排行榜'],
+    cats: ['多人'],
     supportsRoomJoin: true,
   },
   {
@@ -49,6 +52,7 @@ export const GAMES: GameEntry[] = [
     url: 'http://localhost:5180',
     instructions: ['需先启动 PingpongGame（开发：npm run dev；生产：docker :16083）', '摄像头模式需在 localhost 或 HTTPS 下打开', '成绩通过嵌入契约回传大厅'],
     features: ['3D', '体感', '外接游戏'],
+    cats: ['体感', '外接'],
   },
   {
     id: 'embed-demo',
@@ -61,6 +65,7 @@ export const GAMES: GameEntry[] = [
     url: `${typeof location !== 'undefined' ? location.origin : ''}/embed-demo.html`,
     instructions: ['这是给外部游戏开发者看的参考实现', '源码：frontend/public/embed-demo.html', '接入只需一行 <script src="/lobby-embed.js">'],
     features: ['契约示例'],
+    cats: ['外接'],
   },
   {
     id: 'pose-snake',
@@ -73,6 +78,7 @@ export const GAMES: GameEntry[] = [
     path: '/games/pose-snake',
     instructions: ['站立在摄像头前', '向左挥手控制蛇向左移动', '向右挥手控制蛇向右移动', '向上挥手控制蛇向上移动', '向下挥手控制蛇向下移动'],
     features: ['体感控制', '无需手柄', 'AI 辅助'],
+    cats: ['体感'],
   },
   {
     id: 'pose-snake-2',
@@ -85,6 +91,7 @@ export const GAMES: GameEntry[] = [
     path: '/games/pose-snake-2',
     instructions: ['站立在摄像头前', '左手向左转控制蛇向左转', '右手向右转控制蛇向右转', '蛇会连续转向移动'],
     features: ['360度方向控制', '流畅转向', '极限操作'],
+    cats: ['体感'],
   },
   {
     id: 'pose-match',
@@ -97,6 +104,7 @@ export const GAMES: GameEntry[] = [
     path: '/games/pose-match',
     instructions: ['屏幕显示目标姿势', '玩家摆出相同姿势', '匹配度达到80%即可得分', '30秒内尽量多得分数'],
     features: ['姿势识别', '反应训练', '体能挑战'],
+    cats: ['体感'],
   },
   {
     id: 'pose-cars',
@@ -109,6 +117,7 @@ export const GAMES: GameEntry[] = [
     path: '/games/pose-cars',
     instructions: ['使用左右手控制左右移动', '躲避对面来车', '坚持越久分数越高'],
     features: ['双人对抗', '反应训练', '竞技模式'],
+    cats: ['体感'],
   },
   {
     id: 'rl-battle',
@@ -121,6 +130,7 @@ export const GAMES: GameEntry[] = [
     path: '/games/rl-battle',
     instructions: ['与 AI 进行对战', '思考每一步策略', '击败 AI 获得胜利'],
     features: ['AI 对战', '策略思考', '多人竞技'],
+    cats: ['多人'],
   },
 ]
 
