@@ -87,6 +87,18 @@ REST：`GET /health`、`GET /api/games`、`GET /api/rooms`（当前房间与人�
 前端登录态存 localStorage（`mygames_token`），Header 显示账号芯片与退出按钮；
 登录后玩家名自动使用账号名，游戏成绩自动入库。
 
+## 游戏目录（数据化）
+
+游戏目录存在 SQLite `games` 表，**上架不再需要改大厅代码**：
+
+| 接口 | 说明 |
+|------|------|
+| `GET /api/games` | 全部已上架游戏（内置种子 + 自助登记） |
+| `POST /api/games/submit` | 自助登记外部单机游戏：`{id(小写slug), name, url, icon?, players?, color1?, color2?, cats?, description?, instructions?}`，字段服务端校验；带 Bearer 会记录归属 |
+
+前端入口：游戏列表页右上角 **「+ 登记你的游戏」** → `/submit-game` 表单 → 提交后立刻出现在游戏墙与详情页。
+联机对战与成绩上报仍是选做的高级包（SDK / 嵌入契约，见下）。
+
 ## 游戏接入指南
 
 游戏注册表：`frontend/src/games/registry.ts`（内置 + 外接两种类型）。接入分两条路：
@@ -160,6 +172,7 @@ client.sendState({ tick: 42, ball: {...} })       // 快照广播（权威主机
 - [x] 大厅暗色街机主题 + 实时房间一键加入（`join_room` 协议 + `?room=` 参数，E2E 已验证）
 - [x] 亮色 4399 风首页（分类筛选 + 紧凑瓦片墙 + 侧栏）与游戏详情页（`/game/:id`）
 - [x] 账号系统：注册/登录/会话（SQLite + argon2），成绩持久化入库并关联账号
+- [x] 游戏目录数据化：`GET /api/games` + 自助登记（`/submit-game` 表单），上架零代码
 - [ ] docker-compose 常驻部署（含 nginx 的 /ws 反代 + 成绩持久化）
 - [ ] 嵌入契约（iframe + postMessage 身份注入），供 PingpongGame 等外部独立游戏接入
 - [ ] 房主中途离开的战局恢复策略（当前：接管者以最后快照续跑，已够用）
