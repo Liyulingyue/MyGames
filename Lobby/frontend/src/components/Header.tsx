@@ -1,3 +1,10 @@
+/**
+ * 全局 Header：品牌 + 页面导航 + 账号区。
+ *
+ * 设计约定：登录（身份）是全局的，留在 Header；
+ * WS 连接（传输）由每个游戏页面自己建立和销毁——Header 不再有连接按钮，
+ * 避免"连接"与"登录"两个概念打架。游戏内自会显示 已连接/延迟/房间。
+ */
 import { useEffect } from 'react'
 import { Link, NavLink } from 'react-router-dom'
 import { useGameStore } from '../store/gameStore'
@@ -10,12 +17,13 @@ interface HeaderProps {
 }
 
 export default function Header({ title = 'MyGames', showBack = false }: HeaderProps) {
-  const { connected, latency, connect, disconnect, roomId, playerName, setPlayerName } = useGameStore()
+  const playerName = useGameStore((s) => s.playerName)
+  const setPlayerName = useGameStore((s) => s.setPlayerName)
   const user = useAuthStore((s) => s.user)
   const openModal = useAuthStore((s) => s.openModal)
   const logout = useAuthStore((s) => s.logout)
 
-  // 恢复会话 + 同步玩家名
+  // 恢复会话 + 同步玩家名（登录后玩家名 = 用户名）
   useEffect(() => {
     useAuthStore.getState().init()
     const stored = sessionStorage.getItem('playerName')
@@ -25,7 +33,6 @@ export default function Header({ title = 'MyGames', showBack = false }: HeaderPr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // 登录后玩家名 = 用户名
   useEffect(() => {
     if (user && playerName !== user.username) {
       setPlayerName(user.username)
@@ -33,22 +40,13 @@ export default function Header({ title = 'MyGames', showBack = false }: HeaderPr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user])
 
-  const handleConnect = () => {
-    if (connected) {
-      disconnect()
-    } else {
-      sessionStorage.setItem('playerName', playerName)
-      connect(playerName)
-    }
-  }
-
   return (
     <header className="header-gradient backdrop-blur-sm sticky top-0 z-50">
       <div className="px-8 py-5 flex items-center justify-between">
         <div className="flex items-center gap-4">
           {showBack && (
-            <Link 
-              to="/" 
+            <Link
+              to="/"
               className="px-3 py-1.5 bg-slate-200 text-slate-700 rounded-lg hover:bg-slate-300 transition-colors text-sm font-medium"
             >
               ← 返回
@@ -82,13 +80,23 @@ export default function Header({ title = 'MyGames', showBack = false }: HeaderPr
             ))}
           </nav>
         </div>
-        <div className="flex items-center gap-4">
-          <div className="flex items-center gap-3">
-            {user ? (
+
+        {/* 账号区：登录是身份，全局持久；连接由游戏页自行管理 */}
+        <div className="flex items-center gap-3">
+          {user ? (
+            <>
               <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary-50 border border-primary-200 text-primary-700 text-sm font-bold">
                 👤 {user.username}
               </span>
-            ) : (
+              <button
+                onClick={() => logout()}
+                className="px-3 py-2 rounded-xl text-sm text-gray-500 hover:text-gray-700 hover:bg-gray-100 transition-colors"
+              >
+                退出
+              </button>
+            </>
+          ) : (
+            <>
               <input
                 type="text"
                 value={playerName}
@@ -96,43 +104,10 @@ export default function Header({ title = 'MyGames', showBack = false }: HeaderPr
                 placeholder="玩家名称"
                 className="input-field px-4 py-2 rounded-xl text-sm w-32"
               />
-            )}
-            <button
-              onClick={handleConnect}
-              className={`px-4 py-2 rounded-xl font-bold text-white text-sm whitespace-nowrap ${
-                connected ? 'bg-slate-400 hover:bg-slate-500' : 'btn-primary'
-              }`}
-            >
-              {connected ? '断开连接' : '连接服务器'}
-            </button>
-            <div className="flex flex-col items-center">
-              <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold ${
-                connected ? 'badge-success' : 'badge-disconnected'
-              }`}>
-                {connected ? '🟢 已连接' : '🔴 未连接'}
-              </span>
-              {connected && roomId && (
-                <span className="text-xs text-gray-500 mt-1 font-medium">房间: {roomId.slice(0, 8)}</span>
-              )}
-            </div>
-          </div>
-          {connected && latency !== null && (
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-blue-50 border border-blue-200">
-              <span className="text-blue-600 font-semibold text-sm">延迟: {latency}ms</span>
-            </div>
-          )}
-          {/* 账号区 */}
-          {user ? (
-            <button
-              onClick={() => logout()}
-              className="px-3 py-2 rounded-xl text-sm text-gray-500 hover:text-gray-700 hover:bg-gray-100 transition-colors"
-            >
-              退出
-            </button>
-          ) : (
-            <button onClick={openModal} className="btn-secondary px-4 py-2 rounded-xl text-sm font-bold">
-              登录 / 注册
-            </button>
+              <button onClick={openModal} className="btn-secondary px-4 py-2 rounded-xl text-sm font-bold">
+                登录 / 注册
+              </button>
+            </>
           )}
         </div>
       </div>
