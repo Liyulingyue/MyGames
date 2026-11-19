@@ -1,5 +1,6 @@
 import { BrowserRouter, Routes, Route } from 'react-router-dom'
-import Home from './pages/Home'
+import GameList from './pages/GameList'
+import LobbyHub from './pages/LobbyHub'
 import GameDetail from './pages/GameDetail'
 import SnakeArena from './pages/games/SnakeArena'
 import ExternalGameHost from './pages/games/ExternalGameHost'
@@ -13,7 +14,8 @@ export default function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/" element={<Home />} />
+        <Route path="/" element={<GameList />} />
+        <Route path="/lobby" element={<LobbyHub />} />
         <Route path="/game/:id" element={<GameDetail />} />
         <Route path="/games/snake-arena" element={<SnakeArena />} />
         <Route path="/games/ext/:id" element={<ExternalGameHost />} />

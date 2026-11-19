@@ -205,7 +205,7 @@ export default function GameDetail() {
               登录后玩家名自动使用账号名，成绩计入排行榜。
             </p>
             <Link to="/" className="block text-center text-xs text-gray-400 hover:text-primary-600 mt-4">
-              ← 返回大厅
+              ← 返回游戏列表
             </Link>
           </aside>
         </div>

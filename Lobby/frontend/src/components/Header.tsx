@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, NavLink } from 'react-router-dom'
 import { useGameStore } from '../store/gameStore'
 import { useAuthStore } from '../store/authStore'
 import AuthModal from './AuthModal'
@@ -60,6 +60,27 @@ export default function Header({ title = 'MyGames', showBack = false }: HeaderPr
             </h1>
             <p className="text-gray-500 mt-0.5 text-sm">AI 游戏平台 · 体感 + 智能对战</p>
           </div>
+          <nav className="flex items-center gap-1 ml-6">
+            {[
+              { to: '/', label: '游戏列表' },
+              { to: '/lobby', label: '游戏大厅' },
+            ].map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={item.to === '/'}
+                className={({ isActive }) =>
+                  `px-4 py-2 rounded-xl text-sm font-bold transition-all ${
+                    isActive
+                      ? 'bg-primary-50 text-primary-600'
+                      : 'text-gray-500 hover:text-gray-700 hover:bg-gray-100'
+                  }`
+                }
+              >
+                {item.label}
+              </NavLink>
+            ))}
+          </nav>
         </div>
         <div className="flex items-center gap-4">
           <div className="flex items-center gap-3">
