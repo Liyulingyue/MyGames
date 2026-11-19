@@ -5,6 +5,31 @@ use argon2::{
     Argon2,
 };
 
+use crate::db::Db;
+use crate::now_secs;
+
+/// 从 Authorization: Bearer <token> 解析出 (user_id, username)；无效/过期返回 None
+pub fn authenticate(db: &Db, headers: &axum::http::HeaderMap) -> Option<(i64, String)> {
+    let token = headers
+        .get(axum::http::header::AUTHORIZATION)?
+        .to_str()
+        .ok()?
+        .strip_prefix("Bearer ")?
+        .trim()
+        .to_string();
+    if token.is_empty() {
+        return None;
+    }
+    let conn = db.0.lock().unwrap();
+    conn.query_row(
+        "SELECT u.id, u.username FROM sessions s JOIN users u ON u.id = s.user_id
+         WHERE s.token = ?1 AND s.expires_at > ?2",
+        rusqlite::params![token, now_secs() as i64],
+        |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
+    )
+    .ok()
+}
+
 pub fn hash_password(password: &str) -> Result<String, String> {
     let salt = SaltString::generate(&mut OsRng);
     Argon2::default()

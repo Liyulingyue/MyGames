@@ -30,6 +30,23 @@ CREATE TABLE IF NOT EXISTS scores (
     at         INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_scores_board ON scores(game_type, score DESC);
+CREATE TABLE IF NOT EXISTS games (
+    id                 TEXT PRIMARY KEY,
+    name               TEXT NOT NULL,
+    description        TEXT DEFAULT '',
+    icon               TEXT DEFAULT '🎮',
+    players            TEXT DEFAULT '1',
+    color1             TEXT DEFAULT '#4f8cff',
+    color2             TEXT DEFAULT '#7c5cff',
+    cats               TEXT DEFAULT '[]',
+    kind               TEXT NOT NULL DEFAULT 'external',
+    path               TEXT,
+    url                TEXT,
+    supports_room_join INTEGER DEFAULT 0,
+    owner_user_id      INTEGER,
+    status             TEXT DEFAULT 'approved',
+    created_at         INTEGER NOT NULL
+);
 "#;
 
 impl Db {

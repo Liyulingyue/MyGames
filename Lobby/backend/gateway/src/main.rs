@@ -20,6 +20,7 @@ use tracing::{error, info};
 use utils::generate_id;
 
 mod auth;
+mod catalog;
 mod db;
 
 /// 大厅状态：rooms 管花名册与容量，conns 管每个连接的下行通道与所在房间。
@@ -81,6 +82,7 @@ async fn main() {
         conns: RwLock::new(HashMap::new()),
         db: db::Db::open("data/mygames.db").expect("open sqlite db"),
     });
+    catalog::seed(&state.db);
 
     let cors = CorsLayer::new()
         .allow_origin(Any)
@@ -89,7 +91,8 @@ async fn main() {
 
     let app = Router::new()
         .route("/health", get(health_handler))
-        .route("/api/games", get(games_handler))
+        .route("/api/games", get(catalog_games_handler))
+        .route("/api/games/submit", post(catalog::submit_handler))
         .route("/api/rooms", get(rooms_handler))
         .route("/api/scores", post(submit_score))
         .route("/api/leaderboard", get(leaderboard_handler))
@@ -502,7 +505,7 @@ async fn submit_score(
     if name.is_empty() || name.len() > 32 || payload.game_type.trim().is_empty() {
         return Json(serde_json::json!({ "ok": false, "error": "invalid player_name or game_type" }));
     }
-    let user_id = authenticate(&state, &headers).map(|(id, _)| id);
+    let user_id = auth::authenticate(&state.db, &headers).map(|(id, _)| id);
     let at = now_secs() as i64;
 
     let rank: u32 = {
@@ -571,28 +574,6 @@ struct LoginPayload {
 }
 
 const SESSION_TTL_SECS: i64 = 7 * 24 * 3600;
-
-/// 从 Authorization: Bearer <token> 解析出 (user_id, username)；无效/过期返回 None
-fn authenticate(state: &Arc<AppState>, headers: &axum::http::HeaderMap) -> Option<(i64, String)> {
-    let token = headers
-        .get(axum::http::header::AUTHORIZATION)?
-        .to_str()
-        .ok()?
-        .strip_prefix("Bearer ")?
-        .trim()
-        .to_string();
-    if token.is_empty() {
-        return None;
-    }
-    let conn = state.db.0.lock().unwrap();
-    conn.query_row(
-        "SELECT u.id, u.username FROM sessions s JOIN users u ON u.id = s.user_id
-         WHERE s.token = ?1 AND s.expires_at > ?2",
-        rusqlite::params![token, now_secs() as i64],
-        |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
-    )
-    .ok()
-}
 
 /// POST /api/auth/register：创建账号（argon2 散列），不自动登录
 async fn register_handler(
@@ -690,7 +671,7 @@ async fn me_handler(
     State(state): State<Arc<AppState>>,
     headers: axum::http::HeaderMap,
 ) -> axum::response::Response {
-    match authenticate(&state, &headers) {
+    match auth::authenticate(&state.db, &headers) {
         Some((user_id, username)) => (
             axum::http::StatusCode::OK,
             Json(serde_json::json!({ "ok": true, "user": { "id": user_id, "username": username } })),
@@ -710,15 +691,10 @@ async fn health_handler() -> Json<serde_json::Value> {
     }))
 }
 
-async fn games_handler() -> Json<serde_json::Value> {
-    Json(serde_json::json!({
-        "games": [
-            {"id": "snake-arena", "name": "Snake Arena", "players": "1-4"},
-            {"id": "paddle-snacks", "name": "Paddle Snacks", "players": "1-1"},
-            {"id": "paddle-cars", "name": "Paddle Cars", "players": "1-2"},
-            {"id": "rl-battle", "name": "RL Battle", "players": "2-4"}
-        ]
-    }))
+/// GET /api/games：目录（SQLite 数据化，含内置种子与自助登记）
+async fn catalog_games_handler(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
+    let games = catalog::list_games(&state.db);
+    Json(serde_json::json!({ "games": games }))
 }
 
 async fn rooms_handler(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
