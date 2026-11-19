@@ -10,3 +10,10 @@ dist/
 .env.local
 
 references/
+
+# 创空间部署用：deploy/ 是脚本生成的镜像目录，.ms_token 是本地令牌（不入库）
+deploy/
+.ms_token
+
+# 参赛材料：帖子草稿、截图、演示视频等本地素材，不进仓库
+competition/
