@@ -77,12 +77,12 @@ export default function LobbyHub() {
             <p className="text-gray-500 mt-1.5">开房间、约好友、实时联机 —— 房间实时刷新，点「加入」即刻进场</p>
           </div>
           <div className="flex gap-3">
-            <div className="px-5 py-2.5 rounded-2xl bg-white border border-gray-200 text-center min-w-24">
-              <p className="text-2xl font-extrabold text-primary-600 font-mono">{rooms.length}</p>
+            <div className="px-5 py-2.5 rounded-2xl bg-white border border-gray-200 shadow-sm text-center min-w-24">
+              <p className="text-2xl font-extrabold text-indigo-500 font-mono">{rooms.length}</p>
               <p className="text-xs text-gray-400">在线房间</p>
             </div>
-            <div className="px-5 py-2.5 rounded-2xl bg-white border border-gray-200 text-center min-w-24">
-              <p className="text-2xl font-extrabold text-primary-600 font-mono">{playersOnline}</p>
+            <div className="px-5 py-2.5 rounded-2xl bg-white border border-gray-200 shadow-sm text-center min-w-24">
+              <p className="text-2xl font-extrabold text-emerald-500 font-mono">{playersOnline}</p>
               <p className="text-xs text-gray-400">对局中玩家</p>
             </div>
           </div>
@@ -95,7 +95,13 @@ export default function LobbyHub() {
           </h2>
           {rooms.length === 0 ? (
             <div className="glass-card rounded-3xl px-10 py-14 text-center">
-              <p className="text-6xl mb-4">🗨️</p>
+              <div className="relative w-28 h-28 mx-auto mb-5">
+                <div className="absolute inset-0 rounded-full bg-indigo-100" />
+                <div className="absolute inset-3 rounded-full bg-white shadow-inner flex items-center justify-center text-4xl">
+                  🎮
+                </div>
+                <span className="absolute -right-2 -top-1 text-2xl float-art">✨</span>
+              </div>
               <p className="text-lg font-bold text-gray-700">现在还没有房间</p>
               <p className="text-gray-400 text-sm mt-2 max-w-md mx-auto leading-relaxed">
                 从下面的游戏里「开新房间」，房间就会出现在这里；好友打开大厅即可看到并一键加入。

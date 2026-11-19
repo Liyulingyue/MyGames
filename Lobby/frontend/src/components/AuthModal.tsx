@@ -46,37 +46,45 @@ export default function AuthModal() {
       onClick={closeModal}
     >
       <div
-        className="w-96 max-w-[92vw] rounded-3xl bg-white p-8 shadow-2xl"
+        className="w-96 max-w-[92vw] rounded-3xl bg-white shadow-2xl overflow-hidden modal-in"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between mb-6">
-          <h2 className="text-2xl font-extrabold text-gradient">
-            {mode === 'login' ? '👋 欢迎回来' : '🚀 加入 MyGames'}
-          </h2>
-          <button onClick={closeModal} className="text-gray-400 hover:text-gray-600 text-xl leading-none">
-            ✕
-          </button>
-        </div>
-
-        {/* 模式切换 */}
-        <div className="flex bg-gray-100 rounded-xl p-1 mb-6">
-          {(['login', 'register'] as Mode[]).map((m) => (
-            <button
-              key={m}
-              onClick={() => {
-                setMode(m)
-                setError(null)
-              }}
-              className={`flex-1 py-2 rounded-lg text-sm font-bold transition-all ${
-                mode === m ? 'bg-white shadow text-primary-600' : 'text-gray-500 hover:text-gray-700'
-              }`}
-            >
-              {m === 'login' ? '登录' : '注册'}
+        {/* 渐变头带 */}
+        <div className="relative bg-gradient-to-br from-[var(--brand-from)] to-[var(--brand-to)] px-8 py-6">
+          <div className="absolute -right-8 -top-10 w-36 h-36 rounded-full bg-white/15 blur-lg" />
+          <div className="relative z-10 flex items-center justify-between">
+            <h2 className="text-xl font-extrabold text-white">
+              {mode === 'login' ? '👋 欢迎回来' : '🚀 加入 MyGames'}
+            </h2>
+            <button onClick={closeModal} className="text-white/80 hover:text-white text-xl leading-none">
+              ✕
             </button>
-          ))}
+          </div>
+          <p className="text-white/80 text-xs mt-1 relative z-10">
+            {mode === 'login' ? '登录后玩家名自动使用账号名' : '注册即获得专属游戏身份'}
+          </p>
         </div>
 
-        <form onSubmit={submit} className="space-y-4">
+        <div className="p-8 pt-6">
+          {/* 模式切换 */}
+          <div className="flex bg-gray-100 rounded-xl p-1 mb-6">
+            {(['login', 'register'] as Mode[]).map((m) => (
+              <button
+                key={m}
+                onClick={() => {
+                  setMode(m)
+                  setError(null)
+                }}
+                className={`flex-1 py-2 rounded-lg text-sm font-bold transition-all ${
+                  mode === m ? 'bg-white shadow text-indigo-600' : 'text-gray-500 hover:text-gray-700'
+                }`}
+              >
+                {m === 'login' ? '登录' : '注册'}
+              </button>
+            ))}
+          </div>
+
+          <form onSubmit={submit} className="space-y-4">
           <div>
             <label className="text-xs font-bold text-gray-500 mb-1 block">用户名</label>
             <input
@@ -129,6 +137,7 @@ export default function AuthModal() {
         <p className="text-xs text-gray-400 mt-5 text-center">
           登录后游戏内玩家名会自动使用你的用户名，成绩计入排行榜
         </p>
+        </div>
       </div>
     </div>,
     document.body,

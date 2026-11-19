@@ -82,33 +82,32 @@ export default function GameDetail() {
       <Header title={`${game.icon} ${game.name}`} showBack />
 
       <main className="max-w-5xl mx-auto px-6 pb-12">
-        {/* 头部：图标 + 名称 + 标签 */}
-        <div className="pt-7 flex items-start gap-6 flex-wrap">
-          <div
-            className={`shine w-28 h-28 rounded-3xl bg-gradient-to-br ${game.gradient} flex items-center justify-center text-6xl shadow-lg flex-shrink-0`}
-          >
-            {game.icon}
-          </div>
-          <div className="flex-1 min-w-64">
-            <h1 className="text-3xl font-extrabold text-gray-800">{game.name}</h1>
-            <p className="text-gray-500 mt-2 leading-relaxed">{game.description}</p>
-            <div className="flex flex-wrap gap-2 mt-3">
-              <span className="player-count-badge px-3 py-1 rounded-full text-xs font-bold">
-                {game.players} 人
-              </span>
-              <span className="px-3 py-1 rounded-full bg-gray-100 text-gray-500 text-xs font-bold">
-                {game.kind === 'external' ? '🔗 外接游戏' : '📦 内置游戏'}
-              </span>
-              {game.cats.map((c) => (
-                <span key={c} className="px-3 py-1 rounded-full bg-primary-50 text-primary-600 text-xs font-bold">
-                  {c}
-                </span>
-              ))}
-              {game.features?.map((f) => (
-                <span key={f} className="px-3 py-1 rounded-full bg-gray-100 text-gray-500 text-xs">
-                  {f}
-                </span>
-              ))}
+        {/* 头部：渐变横幅 */}
+        <div className="pt-7">
+          <div className={`shine relative overflow-hidden rounded-3xl bg-gradient-to-br ${game.gradient} px-10 py-9 shadow-lg`}>
+            <div className="absolute inset-0 bg-grid opacity-30" />
+            <div className="absolute -right-12 -top-16 w-72 h-72 rounded-full bg-white/15 blur-xl" />
+            <div className="relative z-10 flex items-center gap-6 flex-wrap">
+              <div className="w-24 h-24 rounded-3xl bg-white/25 backdrop-blur flex items-center justify-center text-5xl shadow-lg flex-shrink-0">
+                {game.icon}
+              </div>
+              <div className="flex-1 min-w-64">
+                <h1 className="text-3xl font-extrabold text-white drop-shadow">{game.name}</h1>
+                <p className="text-white/85 mt-1.5 leading-relaxed">{game.description}</p>
+                <div className="flex flex-wrap gap-2 mt-3">
+                  <span className="px-3 py-1 rounded-full bg-white/20 border border-white/30 text-white text-xs font-bold">
+                    {game.players} 人
+                  </span>
+                  <span className="px-3 py-1 rounded-full bg-white/20 border border-white/30 text-white text-xs font-bold">
+                    {game.kind === 'external' ? '🔗 外接游戏' : '📦 内置游戏'}
+                  </span>
+                  {game.cats.map((c) => (
+                    <span key={c} className="px-3 py-1 rounded-full bg-white/20 border border-white/30 text-white text-xs font-bold">
+                      {c}
+                    </span>
+                  ))}
+                </div>
+              </div>
             </div>
           </div>
         </div>

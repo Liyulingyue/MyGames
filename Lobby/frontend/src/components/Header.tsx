@@ -40,22 +40,27 @@ export default function Header({ title = 'MyGames', showBack = false }: HeaderPr
   return (
     <header className="header-gradient backdrop-blur-sm sticky top-0 z-50">
       <div className="px-8 py-5 flex items-center justify-between">
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-5">
           {showBack && (
             <Link
               to="/"
-              className="px-3 py-1.5 bg-slate-200 text-slate-700 rounded-lg hover:bg-slate-300 transition-colors text-sm font-medium"
+              className="px-3 py-1.5 bg-slate-100 text-slate-600 rounded-lg hover:bg-slate-200 transition-colors text-sm font-medium"
             >
               ← 返回
             </Link>
           )}
-          <div>
-            <h1 className="text-3xl font-extrabold text-gradient tracking-tight">
-              {title}
-            </h1>
-            <p className="text-gray-500 mt-0.5 text-sm">AI 游戏平台 · 体感 + 智能对战</p>
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[var(--brand-from)] to-[var(--brand-to)] flex items-center justify-center text-2xl shadow-[0_6px_16px_rgba(99,102,241,0.4)]">
+              🎮
+            </div>
+            <div>
+              <h1 className="text-2xl font-extrabold text-gradient tracking-tight leading-tight">
+                {title}
+              </h1>
+              <p className="text-gray-400 text-xs -mt-0.5">AI 游戏平台 · 体感 + 智能对战</p>
+            </div>
           </div>
-          <nav className="flex items-center gap-1 ml-6">
+          <nav className="flex items-center gap-1 ml-4 bg-white/70 border border-gray-200/70 rounded-full p-1 shadow-sm">
             {[
               { to: '/', label: '游戏列表' },
               { to: '/lobby', label: '游戏大厅' },
@@ -65,10 +70,10 @@ export default function Header({ title = 'MyGames', showBack = false }: HeaderPr
                 to={item.to}
                 end={item.to === '/'}
                 className={({ isActive }) =>
-                  `px-4 py-2 rounded-xl text-sm font-bold transition-all ${
+                  `px-4 py-1.5 rounded-full text-sm font-bold transition-all ${
                     isActive
-                      ? 'bg-primary-50 text-primary-600'
-                      : 'text-gray-500 hover:text-gray-700 hover:bg-gray-100'
+                      ? 'btn-primary text-white'
+                      : 'text-gray-500 hover:text-gray-800'
                   }`
                 }
               >
@@ -82,18 +87,21 @@ export default function Header({ title = 'MyGames', showBack = false }: HeaderPr
         <div className="flex items-center gap-3">
           {user ? (
             <>
-              <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary-50 border border-primary-200 text-primary-700 text-sm font-bold">
-                👤 {user.username}
+              <span className="inline-flex items-center gap-2.5 px-2.5 py-1.5 rounded-full bg-white border border-gray-200 shadow-sm">
+                <span className="w-8 h-8 rounded-full bg-gradient-to-br from-[var(--brand-from)] to-[var(--brand-to)] text-white font-extrabold flex items-center justify-center text-sm">
+                  {user.username.slice(0, 1)}
+                </span>
+                <span className="text-sm font-bold text-gray-700 pr-1">{user.username}</span>
               </span>
               <button
                 onClick={() => logout()}
-                className="px-3 py-2 rounded-xl text-sm text-gray-500 hover:text-gray-700 hover:bg-gray-100 transition-colors"
+                className="btn-ghost px-3 py-2 rounded-xl text-sm"
               >
                 退出
               </button>
             </>
           ) : (
-            <button onClick={openModal} className="btn-secondary px-4 py-2 rounded-xl text-sm font-bold">
+            <button onClick={openModal} className="btn-primary px-5 py-2.5 rounded-full text-white text-sm font-bold">
               登录 / 注册
             </button>
           )}
