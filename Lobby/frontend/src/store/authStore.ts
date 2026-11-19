@@ -3,6 +3,8 @@
  * 令牌存 localStorage，启动时用 /api/auth/me 校验恢复。
  */
 import { create } from 'zustand'
+import { useGameStore } from './gameStore'
+import { makeGuestName } from '../../packages/game-sdk/src/index'
 
 export interface AuthUser {
   id: number
@@ -84,5 +86,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
     localStorage.removeItem(TOKEN_KEY)
     set({ token: null, user: null })
+    // 退出后换一个游客临时名，避免旧账号名继续被冒用
+    useGameStore.getState().setPlayerName(makeGuestName())
   },
 }))

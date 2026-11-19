@@ -67,6 +67,11 @@ export function defaultWsUrl(): string {
   return `${proto}://${location.host}/ws`
 }
 
+/** 游客临时名：玩家-xxxx（每次调用随机；调用方负责缓存以保持会话内稳定） */
+export function makeGuestName(): string {
+  return '玩家-' + Math.random().toString(16).slice(2, 6)
+}
+
 type Handler = (payload: any) => void
 
 export interface LobbyClientOptions {
@@ -172,7 +177,7 @@ export class LobbyClient {
     this.lastJoin = { kind: 'room', roomId, playerName: opts.playerName }
     this.send({
       msg_type: 'join_room',
-      payload: { room_id: roomId, player_name: opts.playerName ?? 'Player1' },
+      payload: { room_id: roomId, player_name: opts.playerName ?? makeGuestName() },
     })
   }
 
@@ -224,7 +229,7 @@ export class LobbyClient {
       msg_type: 'join_game',
       payload: {
         game_type: gameType,
-        player_name: playerName ?? 'Player1',
+        player_name: playerName ?? makeGuestName(),
         ...(maxPlayers != null ? { max_players: maxPlayers } : {}),
       },
     })
@@ -345,9 +350,12 @@ export interface CreateLobbyStoreOptions {
 
 export function createLobbyStore(opts: CreateLobbyStoreOptions = {}) {
   const client = new LobbyClient({ url: opts.url })
-  let nameFromStorage = 'Player1'
+  // 玩家名策略：登录用户由 Header 同步为账号名；游客自动分配临时名并在会话内保持稳定
+  let nameFromStorage: string
   if (typeof sessionStorage !== 'undefined') {
-    nameFromStorage = sessionStorage.getItem('playerName') ?? opts.defaultPlayerName ?? 'Player1'
+    nameFromStorage =
+      sessionStorage.getItem('playerName') ?? opts.defaultPlayerName ?? makeGuestName()
+    sessionStorage.setItem('playerName', nameFromStorage)
   }
 
   const useStore = create<LobbyStoreState>()((set, get) => {

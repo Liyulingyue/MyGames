@@ -23,16 +23,13 @@ export default function Header({ title = 'MyGames', showBack = false }: HeaderPr
   const openModal = useAuthStore((s) => s.openModal)
   const logout = useAuthStore((s) => s.logout)
 
-  // 恢复会话 + 同步玩家名（登录后玩家名 = 用户名）
+  // 恢复会话（游客名由 SDK 自动分配并在会话内保持稳定）
   useEffect(() => {
     useAuthStore.getState().init()
-    const stored = sessionStorage.getItem('playerName')
-    if (stored && !useAuthStore.getState().user) {
-      setPlayerName(stored)
-    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // 登录后玩家名 = 用户名
   useEffect(() => {
     if (user && playerName !== user.username) {
       setPlayerName(user.username)
@@ -81,7 +78,7 @@ export default function Header({ title = 'MyGames', showBack = false }: HeaderPr
           </nav>
         </div>
 
-        {/* 账号区：登录是身份，全局持久；连接由游戏页自行管理 */}
+        {/* 账号区：登录是身份，全局持久；连接由游戏页自行管理；游客名自动分配 */}
         <div className="flex items-center gap-3">
           {user ? (
             <>
@@ -96,18 +93,9 @@ export default function Header({ title = 'MyGames', showBack = false }: HeaderPr
               </button>
             </>
           ) : (
-            <>
-              <input
-                type="text"
-                value={playerName}
-                onChange={e => setPlayerName(e.target.value)}
-                placeholder="玩家名称"
-                className="input-field px-4 py-2 rounded-xl text-sm w-32"
-              />
-              <button onClick={openModal} className="btn-secondary px-4 py-2 rounded-xl text-sm font-bold">
-                登录 / 注册
-              </button>
-            </>
+            <button onClick={openModal} className="btn-secondary px-4 py-2 rounded-xl text-sm font-bold">
+              登录 / 注册
+            </button>
           )}
         </div>
       </div>
