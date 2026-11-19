@@ -52,13 +52,23 @@ function verticalThresholdOf(sensitivity: number): number {
 }
 
 /**
- * 体感模式默认放慢一点（0.85），鼠标/键盘模式用 1.0。
+ * 各输入模式的手感默认值。
  *
- * 这里调的是"时间倍率"（慢动作），不是球的物理速度：弹道不变，
- * 只是整段比赛走得慢一点，反应时间更多。
+ * 体感比鼠标/键盘慢一拍，所以体感模式另配一套更"好上手"的默认值：
+ * - 球速 0.65：时间倍率（慢动作），不是物理速度。弹道不变，只是整段比赛走得慢，
+ *   给"看到球 → 抬手 → 挥腕"这一整段动作留出反应时间。
+ * - 提示带 3.5 倍：1 倍的波形在体感视角下太矮，等于没有提示；放大后才看得清落点波峰。
+ * - 软吸附默认开：体感挥拍窗口短，光靠身体位置很难对准预测落点，吸附能显著提高命中率。
+ *
+ * 鼠标/键盘模式保持原来的默认值（1.0x / 1 倍 / 关）。
+ * 用户手动改过某项设置后，切换模式不再覆盖它——和球速的处理方式一致。
  */
-const POSE_DEFAULT_TIME_SCALE = 0.85
+const POSE_DEFAULT_TIME_SCALE = 0.65
 const NORMAL_DEFAULT_TIME_SCALE = 1
+const POSE_DEFAULT_GUIDE_HEIGHT = 3.5
+const NORMAL_DEFAULT_GUIDE_HEIGHT = 1
+const POSE_DEFAULT_SOFT_ALIGN = true
+const NORMAL_DEFAULT_SOFT_ALIGN = false
 
 /**
  * 开发调试用的合成姿态帧。
@@ -199,8 +209,8 @@ export default function App() {
   const [autoSwing, setAutoSwing] = useState(false)
   const [hitJudgment, setHitJudgment] = useState<HitJudgment>('standard')
   const [timingGuide, setTimingGuide] = useState(true)
-  const [timingGuideHeight, setTimingGuideHeight] = useState(1)
-  const [softAlign, setSoftAlign] = useState(false)
+  const [timingGuideHeight, setTimingGuideHeight] = useState(NORMAL_DEFAULT_GUIDE_HEIGHT)
+  const [softAlign, setSoftAlign] = useState(NORMAL_DEFAULT_SOFT_ALIGN)
   const [softAlignRange, setSoftAlignRange] = useState(ALIGN_DEFAULT_RANGE)
   /**
    * 体感模式下怎么击球。
@@ -223,6 +233,10 @@ export default function App() {
   const [viewAspect, setViewAspect] = useState(VIEW.referenceAspect)
   /** 用户是否手动调过球速：没调过的话，切到体感模式会自动用更慢的球 */
   const speedTouchedRef = useRef(false)
+  /** 用户是否手动调过提示带高度：没调过的话，切模式会换成该模式的默认值 */
+  const guideHeightTouchedRef = useRef(false)
+  /** 用户是否手动开过软吸附：没动过的话，切模式会换成该模式的默认值 */
+  const softAlignTouchedRef = useRef(false)
   const [hud, setHud] = useState<HudState>(INITIAL_HUD)
   const [bootError, setBootError] = useState<string | null>(null)
   const [booting, setBooting] = useState(false)
@@ -345,6 +359,12 @@ export default function App() {
     }
     if (!speedTouchedRef.current) {
       setTimeScale(mode === 'pose' ? POSE_DEFAULT_TIME_SCALE : NORMAL_DEFAULT_TIME_SCALE)
+    }
+    if (!guideHeightTouchedRef.current) {
+      setTimingGuideHeight(mode === 'pose' ? POSE_DEFAULT_GUIDE_HEIGHT : NORMAL_DEFAULT_GUIDE_HEIGHT)
+    }
+    if (!softAlignTouchedRef.current) {
+      setSoftAlign(mode === 'pose' ? POSE_DEFAULT_SOFT_ALIGN : NORMAL_DEFAULT_SOFT_ALIGN)
     }
     if (mode === 'pose' && !trackerRef.current) {
       void cameraSetupRef.current()
@@ -1775,7 +1795,7 @@ export default function App() {
                   />
                   <div className="setting-hint">
                     相当于慢动作：弹道不变，只是整个比赛变慢，给你更多反应时间。
-                    0.5 就是两倍慢动作，1.2 是两成快节奏。体感模式建议 0.8 左右。
+                    0.5 就是两倍慢动作，1.2 是两成快节奏。体感模式默认 0.65。
                   </div>
                 </div>
               </div>
@@ -1898,11 +1918,19 @@ export default function App() {
                     max={5}
                     step={0.1}
                     value={timingGuideHeight}
-                    defaultValue={1}
+                    defaultValue={
+                      inputMode === 'pose' ? POSE_DEFAULT_GUIDE_HEIGHT : NORMAL_DEFAULT_GUIDE_HEIGHT
+                    }
                     ariaLabel="提示带高度"
-                    onChange={setTimingGuideHeight}
+                    onChange={(v) => {
+                      guideHeightTouchedRef.current = true
+                      setTimingGuideHeight(v)
+                    }}
                   />
-                  <div className="setting-hint">波形高度为原来的 1～5 倍；高度越大，占用画面越多，不影响击球判定。</div>
+                  <div className="setting-hint">
+                    波形高度为原来的 1～5 倍；高度越大，占用画面越多，不影响击球判定。
+                    体感模式默认 3.5 倍（1 倍的波形在体感视角下太矮，等于没提示）。
+                  </div>
                 </div>
 
                 <div className="setting">
@@ -1935,11 +1963,15 @@ export default function App() {
                   <input
                     type="checkbox"
                     checked={softAlign}
-                    onChange={(e) => setSoftAlign(e.target.checked)}
+                    onChange={(e) => {
+                      softAlignTouchedRef.current = true
+                      setSoftAlign(e.target.checked)
+                    }}
                   />
                 </label>
                 <div className="setting-hint">
                   输入位置进入范围后平滑吸附到预测击球点，移出范围或反向移动可脱离。仍需自己挥拍；辅助移动开启时优先自动跟球。
+                  体感模式默认开启（挥拍窗口短，靠身体位置很难对准预测落点）。
                 </div>
                 <div className="setting">
                   <div className="setting-label">
