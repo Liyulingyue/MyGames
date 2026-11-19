@@ -11,6 +11,11 @@ export default defineConfig({
   },
   server: {
     port: 5178,
+    // Windows 下 fs 事件偶发丢失导致 HMR 陈旧（改了代码页面不变），轮询监视根治
+    watch: {
+      usePolling: true,
+      interval: 300,
+    },
     proxy: {
       '/api': {
         target: 'http://localhost:7080',

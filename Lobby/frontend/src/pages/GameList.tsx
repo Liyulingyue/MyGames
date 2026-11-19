@@ -1,28 +1,29 @@
 /**
  * 游戏列表页（/）—— 全宽滚动瓦片墙 + 分类筛选 + 精选横幅。
- * 点击游戏 → /game/:id 详情页。
+ * 目录数据来自 /api/games（上架即展示）。点击游戏 → /game/:id 详情页。
  */
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { Header, Layout } from '../components'
-import { GAMES, findGame, type GameEntry } from '../games/registry'
+import { artStyle, useCatalog, type CatalogGame } from '../games/catalog'
 import { useAuthStore } from '../store/authStore'
 
 const CATS = ['全部', '多人', '体感', '外接']
 
-/** 精选横幅（取第一个 supportsRoomJoin 的游戏） */
-function FeaturedStrip({ game, onOpen }: { game: GameEntry; onOpen: (g: GameEntry) => void }) {
+/** 精选横幅（取第一个可联机游戏） */
+function FeaturedStrip({ game, onOpen }: { game: CatalogGame; onOpen: (g: CatalogGame) => void }) {
   return (
     <section
       onClick={() => onOpen(game)}
-      className={`relative overflow-hidden rounded-3xl mb-8 cursor-pointer group bg-gradient-to-br ${game.gradient}`}
+      className="relative overflow-hidden rounded-3xl mb-8 cursor-pointer group"
+      style={artStyle(game)}
     >
       <div className="absolute inset-0 bg-grid opacity-30" />
       <div className="absolute -right-16 -top-24 w-80 h-80 rounded-full bg-white/15 blur-2xl" />
       <div className="absolute right-40 -bottom-20 w-56 h-56 rounded-full bg-white/10 blur-xl" />
       <span className="float-art absolute right-[26%] top-6 text-6xl opacity-40 select-none">✨</span>
       <div className="relative z-10 px-10 py-8 flex items-center gap-8 flex-wrap">
-        <div className="w-24 h-24 rounded-3xl bg-white/25 backdrop-blur flex items-center justify-center text-6xl shadow-xl group-hover:scale-105 transition-transform">
+        <div className="w-24 h-24 rounded-3xl bg-white/25 backdrop-blur flex items-center justify-center text-6xl shadow-xl game-icon">
           {game.icon}
         </div>
         <div className="flex-1 min-w-56">
@@ -38,14 +39,14 @@ function FeaturedStrip({ game, onOpen }: { game: GameEntry; onOpen: (g: GameEntr
   )
 }
 
-function GameTile({ game, index, onOpen }: { game: GameEntry; index: number; onOpen: (g: GameEntry) => void }) {
+function GameTile({ game, index, onOpen }: { game: CatalogGame; index: number; onOpen: (g: CatalogGame) => void }) {
   return (
     <div
       onClick={() => onOpen(game)}
       className="game-card rounded-3xl rise-in group"
       style={{ animationDelay: `${Math.min(index, 12) * 40}ms` }}
     >
-      <div className={`shine relative h-32 bg-gradient-to-br ${game.gradient} flex items-center justify-center`}>
+      <div className="shine relative h-32 flex items-center justify-center" style={artStyle(game)}>
         <div className="absolute inset-0 bg-grid opacity-40" />
         <div className="absolute -left-6 -top-8 w-24 h-24 rounded-full bg-white/20 blur-md" />
         <div className="absolute -right-4 -bottom-10 w-28 h-28 rounded-full bg-black/10 blur-md" />
@@ -81,30 +82,37 @@ function GameTile({ game, index, onOpen }: { game: GameEntry; index: number; onO
 export default function GameList() {
   const navigate = useNavigate()
   const user = useAuthStore((s) => s.user)
+  const games = useCatalog((s) => s.games)
+  const loaded = useCatalog((s) => s.loaded)
+  const load = useCatalog((s) => s.load)
   const [cat, setCat] = useState('全部')
 
-  const handleOpen = (game: GameEntry) => navigate(`/game/${game.id}`)
-  const featured = findGame('snake-arena')!
-  const filtered = cat === '全部' ? GAMES : GAMES.filter((g) => g.cats.includes(cat))
+  useEffect(() => {
+    load()
+  }, [load])
+
+  const featured = games.find((g) => g.supportsRoomJoin) ?? games[0]
+  const handleOpen = (game: CatalogGame) => navigate(`/game/${game.id}`)
+  const filtered = cat === '全部' ? games : games.filter((g) => g.cats.includes(cat))
 
   return (
     <Layout>
       <Header />
 
       <main className="w-full px-6 lg:px-10 pb-16">
-        {/* 精选横幅 */}
-        <div className="pt-7">
-          <FeaturedStrip game={featured} onOpen={handleOpen} />
-        </div>
+        {loaded && featured && (
+          <div className="pt-7">
+            <FeaturedStrip game={featured} onOpen={handleOpen} />
+          </div>
+        )}
 
-        {/* 分类 + 瓦片墙 */}
         <div className="flex items-center justify-between flex-wrap gap-3 mb-5">
           <div className="flex items-center gap-4">
             <div className="section-line" />
             <h1 className="text-2xl font-extrabold text-gray-800">游戏列表</h1>
             <span className="text-gray-400 text-sm">{filtered.length} 款</span>
           </div>
-          <div className="flex gap-2 flex-wrap">
+          <div className="flex gap-2 flex-wrap items-center">
             {CATS.map((c) => (
               <button
                 key={c}
@@ -118,6 +126,12 @@ export default function GameList() {
                 {c}
               </button>
             ))}
+            <Link
+              to="/submit-game"
+              className="px-4 py-1.5 rounded-full text-sm font-bold border-2 border-dashed border-indigo-200 text-indigo-500 hover:border-indigo-400 hover:text-indigo-600 transition-colors"
+            >
+              + 登记你的游戏
+            </Link>
           </div>
         </div>
 
@@ -126,6 +140,8 @@ export default function GameList() {
             <GameTile key={game.id} game={game} index={i} onOpen={handleOpen} />
           ))}
         </div>
+
+        {!loaded && <p className="text-center text-gray-400 py-16">加载中…</p>}
 
         <footer className="mt-14 text-center text-gray-400 text-sm">
           <p>MyGames · AI 游戏平台{user ? ` · ${user.username} 已登录` : ''}</p>

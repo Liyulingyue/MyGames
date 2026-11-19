@@ -9,7 +9,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { Layout } from '../../components'
 import { useGameStore } from '../../store/gameStore'
-import { findGame } from '../../games/registry'
+import { useCatalog, useGame } from '../../games/catalog'
 
 interface LobbyHello {
   type: 'lobby:hello'
@@ -27,7 +27,8 @@ type GameMessage = LobbyReady | LobbyScore
 
 export default function ExternalGameHost() {
   const { id } = useParams<{ id: string }>()
-  const game = findGame(id)
+  const game = useGame(id)
+  const catalogLoaded = useCatalog((s) => s.loaded)
   const iframeRef = useRef<HTMLIFrameElement>(null)
   const [loaded, setLoaded] = useState(false)
   const [handshook, setHandshook] = useState(false)
@@ -75,12 +76,23 @@ export default function ExternalGameHost() {
     return () => window.removeEventListener('message', onMessage)
   }, [game?.url, id, playerName, postHello])
 
-  if (!game || game.kind !== 'external' || !game.url) {
+  if (!catalogLoaded || !game) {
+    return (
+      <Layout>
+        <main className="p-16 text-center text-gray-400">
+          <p className="text-5xl mb-4 animate-pulse">🕹️</p>
+          <p className="text-lg">加载中…</p>
+        </main>
+      </Layout>
+    )
+  }
+
+  if (game.kind !== 'external' || !game.url) {
     return (
       <Layout>
         <main className="p-16 text-center text-gray-500">
           <p className="text-5xl mb-4">🕹️</p>
-          <p className="text-lg">找不到外接游戏「{id}」，请检查大厅注册表（src/games/registry.ts）。</p>
+          <p className="text-lg">「{id}」不是外接游戏或未登记地址。</p>
         </main>
       </Layout>
     )

@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Header, Layout } from '../components'
 import { useGameStore } from '../store/gameStore'
-import { findGame, launchPathOf } from '../games/registry'
+import { artStyle, launchPathOf, useCatalog, useGame } from '../games/catalog'
 
 interface LiveRoom {
   id: string
@@ -24,7 +24,8 @@ const MEDALS = ['🥇', '🥈', '🥉']
 
 export default function GameDetail() {
   const { id } = useParams<{ id: string }>()
-  const game = findGame(id)
+  const game = useGame(id)
+  const catalogLoaded = useCatalog((s) => s.loaded)
   const navigate = useNavigate()
   const playerName = useGameStore((s) => s.playerName)
   const [rooms, setRooms] = useState<LiveRoom[]>([])
@@ -52,13 +53,25 @@ export default function GameDetail() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [game?.id])
 
+  if (!catalogLoaded) {
+    return (
+      <Layout>
+        <Header title="游戏详情" showBack />
+        <main className="p-16 text-center text-gray-400">
+          <p className="text-5xl mb-4 animate-pulse">🕹️</p>
+          <p className="text-lg">加载中…</p>
+        </main>
+      </Layout>
+    )
+  }
+
   if (!game) {
     return (
       <Layout>
         <Header title="游戏详情" showBack />
         <main className="p-16 text-center text-gray-500">
           <p className="text-5xl mb-4">🔍</p>
-          <p className="text-lg">找不到游戏「{id}」，请回大厅查看游戏墙。</p>
+          <p className="text-lg">找不到游戏「{id}」，请回游戏列表查看。</p>
         </main>
       </Layout>
     )
@@ -84,7 +97,10 @@ export default function GameDetail() {
       <main className="max-w-5xl mx-auto px-6 pb-12">
         {/* 头部：渐变横幅 */}
         <div className="pt-7">
-          <div className={`shine relative overflow-hidden rounded-3xl bg-gradient-to-br ${game.gradient} px-10 py-9 shadow-lg`}>
+          <div
+            className="shine relative overflow-hidden rounded-3xl px-10 py-9 shadow-lg"
+            style={artStyle(game)}
+          >
             <div className="absolute inset-0 bg-grid opacity-30" />
             <div className="absolute -right-12 -top-16 w-72 h-72 rounded-full bg-white/15 blur-xl" />
             <div className="relative z-10 flex items-center gap-6 flex-wrap">

@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Header, Layout } from '../components'
 import { useGameStore } from '../store/gameStore'
-import { GAMES, findGame, launchPathOf } from '../games/registry'
+import { artStyle, launchPathOf, useCatalog } from '../games/catalog'
 
 interface LiveRoom {
   id: string
@@ -31,7 +31,13 @@ function PlayerSlots({ count, max }: { count: number; max: number }) {
 export default function LobbyHub() {
   const navigate = useNavigate()
   const playerName = useGameStore((s) => s.playerName)
+  const games = useCatalog((s) => s.games)
+  const load = useCatalog((s) => s.load)
   const [rooms, setRooms] = useState<LiveRoom[]>([])
+
+  useEffect(() => {
+    load()
+  }, [load])
 
   useEffect(() => {
     let alive = true
@@ -59,7 +65,7 @@ export default function LobbyHub() {
     }
   }, [])
 
-  const multiplayerGames = GAMES.filter((g) => g.supportsRoomJoin)
+  const multiplayerGames = games.filter((g) => g.supportsRoomJoin)
   const playersOnline = rooms.reduce((sum, r) => sum + r.player_count, 0)
 
   return (
@@ -110,12 +116,13 @@ export default function LobbyHub() {
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-5">
               {rooms.map((r) => {
-                const game = findGame(r.game_type)
+                const game = games.find((g) => g.id === r.game_type)
                 const joinable = !!game?.supportsRoomJoin && r.player_count < r.max_players
                 return (
                   <div key={r.id} className="game-card rounded-3xl p-5 flex items-center gap-4">
                     <div
-                      className={`w-16 h-16 rounded-2xl bg-gradient-to-br ${game?.gradient ?? 'from-gray-400 to-gray-500'} flex items-center justify-center text-3xl flex-shrink-0`}
+                      className="w-16 h-16 rounded-2xl flex items-center justify-center text-3xl flex-shrink-0"
+                      style={game ? artStyle(game) : { background: '#9ca3af' }}
                     >
                       {game?.icon ?? '🎮'}
                     </div>
@@ -157,7 +164,8 @@ export default function LobbyHub() {
             {multiplayerGames.map((game) => (
               <div key={game.id} className="glass-card rounded-3xl p-5 flex items-center gap-4">
                 <div
-                  className={`w-14 h-14 rounded-2xl bg-gradient-to-br ${game.gradient} flex items-center justify-center text-3xl flex-shrink-0`}
+                  className="w-14 h-14 rounded-2xl flex items-center justify-center text-3xl flex-shrink-0"
+                  style={artStyle(game)}
                 >
                   {game.icon}
                 </div>
