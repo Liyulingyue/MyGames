@@ -68,6 +68,23 @@ REST：`GET /health`、`GET /api/games`、`GET /api/rooms`（当前房间与人�
 
 **大厅是哑中继**：不存储任何玩法状态，消息到齐只做转发——模拟与判定永远在游戏侧。
 
+## 账号系统（SQLite）
+
+数据文件：`Lobby/backend/data/mygames.db`（自动创建，已 gitignore）。
+密码 argon2 散列；会话令牌 64 位十六进制，7 天有效。
+
+| 接口 | 说明 |
+|------|------|
+| `POST /api/auth/register` | `{username, password}`，用户名 2-20 字符（中文/字母/数字/下划线），密码 ≥6 位 |
+| `POST /api/auth/login` | 返回 `{token, user_id, username, expires_at}` |
+| `POST /api/auth/logout` | 作废会话（Bearer 令牌） |
+| `GET /api/auth/me` | 校验令牌，返回当前用户；未登录 401 |
+| `POST /api/scores` | 可带 Bearer 令牌，成绩关联账号并**持久化入库** |
+| `GET /api/leaderboard?game_type=X` | 从 SQLite 读取前 10 名 |
+
+前端登录态存 localStorage（`mygames_token`），Header 显示账号芯片与退出按钮；
+登录后玩家名自动使用账号名，游戏成绩自动入库。
+
 ## 游戏接入指南
 
 游戏注册表：`frontend/src/games/registry.ts`（内置 + 外接两种类型）。接入分两条路：
@@ -139,6 +156,8 @@ client.sendState({ tick: 42, ball: {...} })       // 快照广播（权威主机
 - [x] **SnakeArena（内置参考游戏）**：2-4 人主机权威联机 + 主机掉线无缝迁移 + 排行榜，
       是"如何在平台上写联机游戏"的标准答案（`frontend/src/games/snake-arena/sim.ts` 纯逻辑可搬服务端）
 - [x] 大厅暗色街机主题 + 实时房间一键加入（`join_room` 协议 + `?room=` 参数，E2E 已验证）
+- [x] 亮色 4399 风首页（分类筛选 + 紧凑瓦片墙 + 侧栏）与游戏详情页（`/game/:id`）
+- [x] 账号系统：注册/登录/会话（SQLite + argon2），成绩持久化入库并关联账号
 - [ ] docker-compose 常驻部署（含 nginx 的 /ws 反代 + 成绩持久化）
 - [ ] 嵌入契约（iframe + postMessage 身份注入），供 PingpongGame 等外部独立游戏接入
 - [ ] 房主中途离开的战局恢复策略（当前：接管者以最后快照续跑，已够用）
