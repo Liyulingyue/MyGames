@@ -19,6 +19,8 @@ function fixMediaPipeSourceMap(): Plugin {
 
 export default defineConfig({
   plugins: [react(), fixMediaPipeSourceMap()],
+  // 相对路径：产物既能挂在站点根目录，也能挂在任意子路径下（创空间预览地址带前缀）
+  base: './',
   server: {
     port: 5180,
     host: true,
