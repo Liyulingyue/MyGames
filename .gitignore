@@ -17,3 +17,4 @@ deploy/
 
 # 参赛材料：帖子草稿、截图、演示视频等本地素材，不进仓库
 competition/
+Lobby/backend/data/

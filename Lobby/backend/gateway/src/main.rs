@@ -14,10 +14,13 @@ use protocol::{
     PeerJoinedPayload, PeerLeftPayload, RoomPlayerInfo, RoomStatePayload, RoomSummary, WSMessage,
 };
 use std::{collections::HashMap, sync::Arc};
-use tokio::sync::{mpsc, Mutex, RwLock};
+use tokio::sync::{mpsc, RwLock};
 use tower_http::cors::{Any, CorsLayer};
 use tracing::{error, info};
 use utils::generate_id;
+
+mod auth;
+mod db;
 
 /// 大厅状态：rooms 管花名册与容量，conns 管每个连接的下行通道与所在房间。
 /// 玩法状态一律不落在大厅——它是哑中继。
@@ -27,8 +30,8 @@ use utils::generate_id;
 struct AppState {
     rooms: RwLock<HashMap<String, Room>>,
     conns: RwLock<HashMap<String, Connection>>,
-    /// 成绩榜：game_type -> 有序成绩（内存版，进程重启即清空；持久化待 docker-compose 阶段）
-    scores: Mutex<HashMap<String, Vec<ScoreEntry>>>,
+    /// SQLite：用户 / 会话 / 成绩（持久化）
+    db: db::Db,
 }
 
 /// POST /api/scores 请求体
@@ -37,14 +40,6 @@ struct ScoreSubmit {
     game_type: String,
     player_name: String,
     score: u32,
-}
-
-#[derive(Debug, Clone, Serialize)]
-struct ScoreEntry {
-    player: String,
-    score: u32,
-    /// 提交时间（unix 秒）
-    at: u64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -84,7 +79,7 @@ async fn main() {
     let state = Arc::new(AppState {
         rooms: RwLock::new(HashMap::new()),
         conns: RwLock::new(HashMap::new()),
-        scores: Mutex::new(HashMap::new()),
+        db: db::Db::open("data/mygames.db").expect("open sqlite db"),
     });
 
     let cors = CorsLayer::new()
@@ -98,6 +93,10 @@ async fn main() {
         .route("/api/rooms", get(rooms_handler))
         .route("/api/scores", post(submit_score))
         .route("/api/leaderboard", get(leaderboard_handler))
+        .route("/api/auth/register", post(register_handler))
+        .route("/api/auth/login", post(login_handler))
+        .route("/api/auth/logout", post(logout_handler))
+        .route("/api/auth/me", get(me_handler))
         .route("/ws", get(websocket_handler))
         .layer(cors)
         .with_state(state);
@@ -493,43 +492,215 @@ fn roster_of(room: &Room) -> Vec<RoomPlayerInfo> {
 }
 
 
-/// POST /api/scores：提交成绩，返回名次。内存版：每游戏最多保留 100 条，按分降序。
+/// POST /api/scores：提交成绩（SQLite 持久化），返回名次。可带 Bearer 令牌关联账号。
 async fn submit_score(
     State(state): State<Arc<AppState>>,
+    headers: axum::http::HeaderMap,
     Json(payload): Json<ScoreSubmit>,
 ) -> Json<serde_json::Value> {
     let name = payload.player_name.trim().to_string();
     if name.is_empty() || name.len() > 32 || payload.game_type.trim().is_empty() {
         return Json(serde_json::json!({ "ok": false, "error": "invalid player_name or game_type" }));
     }
+    let user_id = authenticate(&state, &headers).map(|(id, _)| id);
+    let at = now_secs() as i64;
 
-    let mut scores = state.scores.lock().await;
-    let list = scores.entry(payload.game_type.clone()).or_default();
-    list.push(ScoreEntry {
-        player: name,
-        score: payload.score,
-        at: now_secs(),
-    });
-    // 名次 = 比我分高的条数 + 1（先算再排序，避免同分歧义）
-    let rank = 1 + list.iter().filter(|e| e.score > payload.score).count() as u32;
-    list.sort_by(|a, b| b.score.cmp(&a.score).then(a.at.cmp(&b.at)));
-    list.truncate(100);
+    let rank: u32 = {
+        let conn = state.db.0.lock().unwrap();
+        if let Err(e) = conn.execute(
+            "INSERT INTO scores (game_type, player, user_id, score, at) VALUES (?1, ?2, ?3, ?4, ?5)",
+            rusqlite::params![payload.game_type, name, user_id, payload.score as i64, at],
+        ) {
+            error!("insert score: {}", e);
+            return Json(serde_json::json!({ "ok": false, "error": "db error" }));
+        }
+        // 名次 = 比我分高的条数 + 1
+        (1 + conn
+            .query_row(
+                "SELECT COUNT(*) FROM scores WHERE game_type = ?1 AND score > ?2",
+                rusqlite::params![payload.game_type, payload.score as i64],
+                |r| r.get::<_, i64>(0),
+            )
+            .unwrap_or(0)) as u32
+    };
 
     info!("score submitted: {} {} -> rank {}", payload.game_type, payload.score, rank);
     Json(serde_json::json!({ "ok": true, "rank": rank }))
 }
 
-/// GET /api/leaderboard?game_type=X：前 10 名
+/// GET /api/leaderboard?game_type=X：前 10 名（SQLite 持久化）
 async fn leaderboard_handler(
     State(state): State<Arc<AppState>>,
     Query(q): Query<LeaderboardQuery>,
 ) -> Json<serde_json::Value> {
-    let scores = state.scores.lock().await;
-    let entries: Vec<ScoreEntry> = scores
-        .get(&q.game_type)
-        .map(|l| l.iter().take(10).cloned().collect())
+    let conn = state.db.0.lock().unwrap();
+    let mut stmt = match conn.prepare(
+        "SELECT player, score, at FROM scores WHERE game_type = ?1 ORDER BY score DESC, at ASC LIMIT 10",
+    ) {
+        Ok(s) => s,
+        Err(e) => {
+            error!("prepare leaderboard: {}", e);
+            return Json(serde_json::json!({ "game_type": q.game_type, "entries": [] }));
+        }
+    };
+    let entries: Vec<serde_json::Value> = stmt
+        .query_map(rusqlite::params![q.game_type], |r| {
+            Ok(serde_json::json!({
+                "player": r.get::<_, String>(0)?,
+                "score": r.get::<_, i64>(1)?,
+                "at": r.get::<_, i64>(2)?,
+            }))
+        })
+        .and_then(|rows| rows.collect::<Result<Vec<_>, _>>())
         .unwrap_or_default();
     Json(serde_json::json!({ "game_type": q.game_type, "entries": entries }))
+}
+
+// ==================== 账号体系 ====================
+
+#[derive(Debug, Deserialize)]
+struct RegisterPayload {
+    username: String,
+    password: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct LoginPayload {
+    username: String,
+    password: String,
+}
+
+const SESSION_TTL_SECS: i64 = 7 * 24 * 3600;
+
+/// 从 Authorization: Bearer <token> 解析出 (user_id, username)；无效/过期返回 None
+fn authenticate(state: &Arc<AppState>, headers: &axum::http::HeaderMap) -> Option<(i64, String)> {
+    let token = headers
+        .get(axum::http::header::AUTHORIZATION)?
+        .to_str()
+        .ok()?
+        .strip_prefix("Bearer ")?
+        .trim()
+        .to_string();
+    if token.is_empty() {
+        return None;
+    }
+    let conn = state.db.0.lock().unwrap();
+    conn.query_row(
+        "SELECT u.id, u.username FROM sessions s JOIN users u ON u.id = s.user_id
+         WHERE s.token = ?1 AND s.expires_at > ?2",
+        rusqlite::params![token, now_secs() as i64],
+        |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
+    )
+    .ok()
+}
+
+/// POST /api/auth/register：创建账号（argon2 散列），不自动登录
+async fn register_handler(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<RegisterPayload>,
+) -> Json<serde_json::Value> {
+    let username = payload.username.trim().to_string();
+    if !auth::valid_username(&username) {
+        return Json(serde_json::json!({ "ok": false, "error": "用户名需 2-20 字符（中文/字母/数字/下划线）" }));
+    }
+    if payload.password.len() < 6 {
+        return Json(serde_json::json!({ "ok": false, "error": "密码至少 6 位" }));
+    }
+    let hash = match auth::hash_password(&payload.password) {
+        Ok(h) => h,
+        Err(e) => {
+            error!("hash password: {}", e);
+            return Json(serde_json::json!({ "ok": false, "error": "internal error" }));
+        }
+    };
+
+    let conn = state.db.0.lock().unwrap();
+    match conn.execute(
+        "INSERT INTO users (username, pass_hash, created_at) VALUES (?1, ?2, ?3)",
+        rusqlite::params![username, hash, now_secs() as i64],
+    ) {
+        Ok(_) => {
+            let id = conn.last_insert_rowid();
+            info!("user registered: {} (id {})", username, id);
+            Json(serde_json::json!({ "ok": true, "user_id": id, "username": username }))
+        }
+        Err(e) if e.to_string().contains("UNIQUE") => {
+            Json(serde_json::json!({ "ok": false, "error": "用户名已被占用" }))
+        }
+        Err(e) => {
+            error!("insert user: {}", e);
+            Json(serde_json::json!({ "ok": false, "error": "db error" }))
+        }
+    }
+}
+
+/// POST /api/auth/login：校验密码，签发 7 天会话令牌
+async fn login_handler(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<LoginPayload>,
+) -> Json<serde_json::Value> {
+    let username = payload.username.trim().to_string();
+    let conn = state.db.0.lock().unwrap();
+    let row = conn
+        .query_row(
+            "SELECT id, pass_hash FROM users WHERE username = ?1",
+            rusqlite::params![username],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
+        )
+        .ok();
+    let Some((user_id, pass_hash)) = row else {
+        return Json(serde_json::json!({ "ok": false, "error": "用户名或密码错误" }));
+    };
+    if !auth::verify_password(&payload.password, &pass_hash) {
+        return Json(serde_json::json!({ "ok": false, "error": "用户名或密码错误" }));
+    }
+
+    let token = auth::new_token();
+    let now = now_secs() as i64;
+    let expires = now + SESSION_TTL_SECS;
+    if let Err(e) = conn.execute(
+        "INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?1, ?2, ?3, ?4)",
+        rusqlite::params![token, user_id, now, expires],
+    ) {
+        error!("insert session: {}", e);
+        return Json(serde_json::json!({ "ok": false, "error": "db error" }));
+    }
+    info!("user login: {} (session {}d)", username, SESSION_TTL_SECS / 86400);
+    Json(serde_json::json!({ "ok": true, "token": token, "user_id": user_id, "username": username, "expires_at": expires }))
+}
+
+/// POST /api/auth/logout：作废当前会话
+async fn logout_handler(
+    State(state): State<Arc<AppState>>,
+    headers: axum::http::HeaderMap,
+) -> Json<serde_json::Value> {
+    if let Some(token) = headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+    {
+        let conn = state.db.0.lock().unwrap();
+        let _ = conn.execute("DELETE FROM sessions WHERE token = ?1", rusqlite::params![token]);
+    }
+    Json(serde_json::json!({ "ok": true }))
+}
+
+/// GET /api/auth/me：校验令牌，返回当前用户
+async fn me_handler(
+    State(state): State<Arc<AppState>>,
+    headers: axum::http::HeaderMap,
+) -> axum::response::Response {
+    match authenticate(&state, &headers) {
+        Some((user_id, username)) => (
+            axum::http::StatusCode::OK,
+            Json(serde_json::json!({ "ok": true, "user": { "id": user_id, "username": username } })),
+        ),
+        None => (
+            axum::http::StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({ "ok": false, "error": "未登录或会话过期" })),
+        ),
+    }
+        .into_response()
 }
 
 async fn health_handler() -> Json<serde_json::Value> {

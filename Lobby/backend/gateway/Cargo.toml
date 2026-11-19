@@ -16,3 +16,6 @@ utils = { path = "../utils" }
 tower = { version = "0.4", features = ["util"] }
 tower-http = { version = "0.5", features = ["cors", "trace"] }
 futures-util = { version = "0.3", features = ["sink"] }
+rusqlite = { version = "0.31", features = ["bundled"] }
+argon2 = "0.5"
+rand = "0.8"
