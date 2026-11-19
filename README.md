@@ -26,15 +26,16 @@ AI 游戏与游戏平台合集。每个子项目自包含、独立构建与部�
 ### 大厅（常驻）
 
 ```bash
-# 后端网关 (http://0.0.0.0:7080)
-cd Lobby/backend
-cargo run -p gateway
+# 一键启动（后端 :7080 + 前端 :5178，两个窗口）
+scripts/dev.bat        # Windows
+scripts/dev.sh         # macOS / Linux
 
-# 前端门户 (http://localhost:5178，/api 与 /ws 代理到 7080)
-cd Lobby/frontend
-npm install
-npm run dev
+# 或手动分两步：
+cd Lobby/backend && cargo run -p gateway     # 网关 http://0.0.0.0:7080
+cd Lobby/frontend && npm install && npm run dev   # 门户 http://localhost:5178
 ```
+
+浏览器打开 http://localhost:5178 即为大厅。
 
 ### PingpongGame（独立游戏）
 
