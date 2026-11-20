@@ -55,6 +55,70 @@ pub fn require_admin(
     }
 }
 
+// ==================== 开发者 Key ====================
+
+use sha2::{Digest, Sha256};
+
+/// 生成开发者 Key：dk_ 前缀 + 64 位十六进制
+pub fn new_dev_key() -> String {
+    let bytes: [u8; 32] = rand::random();
+    let hex: String = bytes.iter().map(|b| format!("{:02x}", b)).collect();
+    format!("dk_{hex}")
+}
+
+/// Key 只存 sha256 散列（高熵随机串，无需盐）
+pub fn hash_dev_key(key: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(key.as_bytes());
+    let out = hasher.finalize();
+    out.iter().map(|b| format!("{:02x}", b)).collect()
+}
+
+/// 轮换某用户的开发者 Key：作废旧 Key，签发新 Key（明文仅此一次返回）
+pub fn rotate_dev_key(db: &Db, user_id: i64) -> Result<String, String> {
+    let key = new_dev_key();
+    let conn = db.0.lock().unwrap();
+    conn.execute(
+        "UPDATE developer_keys SET revoked = 1 WHERE user_id = ?1",
+        rusqlite::params![user_id],
+    )
+    .map_err(|e| e.to_string())?;
+    conn.execute(
+        "INSERT INTO developer_keys (key_hash, user_id, created_at, revoked) VALUES (?1, ?2, ?3, 0)",
+        rusqlite::params![hash_dev_key(&key), user_id, now_secs() as i64],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(key)
+}
+
+/// 用 Key 换取归属用户（无效/已吊销返回 None）
+pub fn resolve_dev_key(db: &Db, key: &str) -> Option<i64> {
+    if !key.starts_with("dk_") {
+        return None;
+    }
+    let conn = db.0.lock().unwrap();
+    conn.query_row(
+        "SELECT user_id FROM developer_keys WHERE key_hash = ?1 AND revoked = 0",
+        rusqlite::params![hash_dev_key(key)],
+        |r| r.get::<_, i64>(0),
+    )
+    .ok()
+}
+
+/// GET /api/dev/key 的掩码展示（前端历史查询用）
+pub fn masked_dev_key(db: &Db, user_id: i64) -> Option<String> {
+    let conn = db.0.lock().unwrap();
+    conn.query_row(
+        "SELECT key_hash FROM developer_keys WHERE user_id = ?1 AND revoked = 0",
+        rusqlite::params![user_id],
+        |r| {
+            let h: String = r.get(0)?;
+            Ok(format!("dk_{}…（已隐藏）", &h[3..8]))
+        },
+    )
+    .ok()
+}
+
 pub fn hash_password(password: &str) -> Result<String, String> {
     let salt = SaltString::generate(&mut OsRng);
     Argon2::default()

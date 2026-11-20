@@ -22,6 +22,12 @@ CREATE TABLE IF NOT EXISTS sessions (
     created_at INTEGER NOT NULL,
     expires_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS developer_keys (
+    key_hash   TEXT PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users(id),
+    created_at INTEGER NOT NULL,
+    revoked    INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS scores (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     game_type  TEXT NOT NULL,
@@ -60,6 +66,11 @@ impl Db {
             let _ = std::fs::create_dir_all(dir);
         }
         let conn = Connection::open(path)?;
+        // 高并发配置：WAL 允许读写并发；NORMAL 在 WAL 下安全且更快；
+        // busy_timeout 让写竞争排队而非报错
+        conn.pragma_update(None, "journal_mode", "WAL").ok();
+        conn.pragma_update(None, "synchronous", "NORMAL").ok();
+        conn.pragma_update(None, "busy_timeout", 5000).ok();
         conn.execute_batch(SCHEMA)?;
         // 旧库平滑迁移：已存在的表补列（列已存在时静默忽略）
         let _ = conn.execute_batch("ALTER TABLE games ADD COLUMN instructions TEXT DEFAULT '[]'");

@@ -283,10 +283,21 @@ pub async fn submit_handler(
 
     let id = payload.id.trim().to_lowercase();
     let name = payload.name.trim().to_string();
-    let auth = authenticate(&state.db, &headers);
-    let owner = auth.map(|(uid, _)| uid);
-    // 管理员提交 → 即时上架；其他人 → 待审队列
-    let is_admin = owner.map(|uid| crate::auth::is_admin(&state.db, uid)).unwrap_or(false);
+
+    // 归属解析：登录会话 或 开发者 Key（匿名提交拒绝——归属可追溯是准入底线）
+    let owner = match authenticate(&state.db, &headers) {
+        Some((uid, _)) => Some(uid),
+        None => headers
+            .get("x-dev-key")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|k| crate::auth::resolve_dev_key(&state.db, k)),
+    };
+    let Some(owner) = owner else {
+        return J(serde_json::json!({
+            "ok": false,
+            "error": "提交需要开发者 Key（X-Dev-Key 头）或登录会话（Bearer 令牌）——平台不接收匿名提交"
+        }));
+    };
 
     if !valid_slug(&id) {
         return J(serde_json::json!({ "ok": false, "error": "id 需为 2-30 位小写字母/数字/连字符" }));
@@ -317,48 +328,105 @@ pub async fn submit_handler(
         .take(4)
         .collect();
     let cats_json = serde_json::to_string(&cats).unwrap_or_else(|_| "[]".into());
-
-    let conn = state.db.0.lock().unwrap();
     let instructions_json =
         serde_json::to_string(&payload.instructions).unwrap_or_else(|_| "[]".into());
-    let status = if is_admin { "approved" } else { "pending" };
-    match conn.execute(
-        "INSERT INTO games (id, name, description, icon, players, color1, color2, cats, kind, url, supports_room_join, instructions, owner_user_id, status, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'external', ?9, 0, ?10, ?11, ?12, ?13)",
-        params![
-            id,
-            name,
-            payload.description.trim(),
-            if payload.icon.trim().is_empty() || payload.icon.trim().chars().count() > 4 {
-                "🎮"
+    let icon = if payload.icon.trim().is_empty() || payload.icon.trim().chars().count() > 4 {
+        "🎮"
+    } else {
+        payload.icon.trim()
+    };
+    let url = payload.url.trim().to_string();
+
+    let conn = state.db.0.lock().unwrap();
+    let is_admin = crate::auth::is_admin(&state.db, owner);
+
+    // 幂等 upsert：已存在 → 校验归属后更新（URL 锁定：approved 且 URL 变更 → 回 pending）
+    let existing: Option<(Option<i64>, String, String)> = conn
+        .query_row(
+            "SELECT owner_user_id, url, status FROM games WHERE id = ?1",
+            rusqlite::params![id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .ok();
+
+    let status: String = match &existing {
+        None => {
+            if is_admin { "approved" } else { "pending" }.to_string()
+        }
+        Some((existing_owner, existing_url, existing_status)) => {
+            // 归属校验：本人或未认领（可认领）
+            match existing_owner {
+                Some(uid) if *uid != owner => {
+                    return J(serde_json::json!({ "ok": false, "error": "该 id 已被占用" }));
+                }
+                _ => {}
+            }
+            let url_changed = *existing_url != url;
+            if url_changed && *existing_status == "approved" {
+                // URL 锁定：过审游戏换地址 = 重审
+                "pending".to_string()
             } else {
-                payload.icon.trim()
-            },
-            payload.players.trim(),
-            c1,
-            c2,
-            cats_json,
-            payload.url.trim(),
-            instructions_json,
-            owner,
-            status,
-            now_secs() as i64
-        ],
-    ) {
+                existing_status.clone()
+            }
+        }
+    };
+
+    let result = match existing {
+        None => conn.execute(
+            "INSERT INTO games (id, name, description, icon, players, color1, color2, cats, kind, url, supports_room_join, instructions, owner_user_id, status, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'external', ?9, 0, ?10, ?11, ?12, ?13)",
+            params![
+                id,
+                name,
+                payload.description.trim(),
+                icon,
+                payload.players.trim(),
+                c1,
+                c2,
+                cats_json,
+                url,
+                instructions_json,
+                owner,
+                status,
+                now_secs() as i64
+            ],
+        ),
+        Some(_) => conn.execute(
+            "UPDATE games SET name = ?2, description = ?3, icon = ?4, players = ?5, color1 = ?6, color2 = ?7, cats = ?8, url = ?9, instructions = ?10, owner_user_id = ?11, status = ?12
+             WHERE id = ?1",
+            params![
+                id,
+                name,
+                payload.description.trim(),
+                icon,
+                payload.players.trim(),
+                c1,
+                c2,
+                cats_json,
+                url,
+                instructions_json,
+                owner,
+                status
+            ],
+        ),
+    };
+
+    match result {
         Ok(_) => {
             tracing::info!("game submitted: {} ({}) status={}", name, id, status);
             J(serde_json::json!({
                 "ok": true,
                 "id": id,
                 "status": status,
-                "message": if is_admin { "已上架" } else { "已提交，等待管理员审核" }
+                "message": match status.as_str() {
+                    "approved" => "已上架",
+                    "pending" => if existing.is_some() { "URL 已变更，回到待审" } else { "已提交，等待管理员审核" },
+                    _ => "已更新"
+                }
             }))
         }
-        Err(e) if e.to_string().contains("UNIQUE") => {
-            J(serde_json::json!({ "ok": false, "error": "该 id 已被占用" }))
-        }
         Err(e) => {
-            tracing::error!("insert game: {}", e);
+            tracing::error!("upsert game: {}", e);
             J(serde_json::json!({ "ok": false, "error": "db error" }))
         }
     }

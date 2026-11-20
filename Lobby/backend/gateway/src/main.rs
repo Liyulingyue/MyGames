@@ -8,7 +8,7 @@ use axum::{
     Json, Router,
 };
 use futures_util::{SinkExt, StreamExt};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use protocol::{
     ErrorPayload, JoinGamePayload, JoinRoomPayload, MatchFoundPayload, MessageType,
     PeerJoinedPayload, PeerLeftPayload, RoomPlayerInfo, RoomStatePayload, RoomSummary, WSMessage,
@@ -103,6 +103,7 @@ async fn main() {
         .route("/api/auth/login", post(login_handler))
         .route("/api/auth/logout", post(logout_handler))
         .route("/api/auth/me", get(me_handler))
+        .route("/api/dev/key", get(dev_key_info_handler).post(dev_key_rotate_handler))
         .route("/ws", get(websocket_handler))
         .layer(cors)
         .with_state(state);
@@ -721,6 +722,37 @@ async fn health_handler() -> Json<serde_json::Value> {
         "status": "ok",
         "service": "mygames-gateway"
     }))
+}
+
+/// GET /api/dev/key：当前开发者 Key（掩码展示）
+async fn dev_key_info_handler(
+    State(state): State<Arc<AppState>>,
+    headers: axum::http::HeaderMap,
+) -> Json<serde_json::Value> {
+    let Some((user_id, _)) = auth::authenticate(&state.db, &headers) else {
+        return Json(serde_json::json!({ "ok": false, "error": "未登录" }));
+    };
+    Json(serde_json::json!({
+        "ok": true,
+        "key": auth::masked_dev_key(&state.db, user_id),
+    }))
+}
+
+/// POST /api/dev/key：轮换开发者 Key（明文仅此一次返回；旧 Key 即刻作废）
+async fn dev_key_rotate_handler(
+    State(state): State<Arc<AppState>>,
+    headers: axum::http::HeaderMap,
+) -> Json<serde_json::Value> {
+    let Some((user_id, username)) = auth::authenticate(&state.db, &headers) else {
+        return Json(serde_json::json!({ "ok": false, "error": "未登录" }));
+    };
+    match auth::rotate_dev_key(&state.db, user_id) {
+        Ok(key) => {
+            info!("dev key rotated for {} ({})", username, user_id);
+            Json(serde_json::json!({ "ok": true, "key": key }))
+        }
+        Err(e) => Json(serde_json::json!({ "ok": false, "error": e })),
+    }
 }
 
 /// GET /api/games：目录（SQLite 数据化，含内置种子与自助登记）
