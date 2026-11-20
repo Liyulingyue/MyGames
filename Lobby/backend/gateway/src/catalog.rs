@@ -24,45 +24,127 @@ pub struct CatalogGame {
     pub url: Option<String>,
     #[serde(rename = "supportsRoomJoin")]
     pub supports_room_join: bool,
+    #[serde(rename = "instructions")]
+    pub instructions: Vec<String>,
+    /// 审核状态：approved(已上架) / pending(待审核) / rejected(已驳回)
+    #[serde(rename = "status")]
+    pub status: String,
+    #[serde(rename = "reviewNote", skip_serializing_if = "String::is_empty")]
+    pub review_note: String,
+    #[serde(rename = "ownerUserId", skip_serializing_if = "Option::is_none")]
+    pub owner_user_id: Option<i64>,
+}
+
+/// 审核队列条目（管理台用，多一个提交者名字）
+#[derive(Debug, Clone, Serialize)]
+pub struct ReviewEntry {
+    #[serde(flatten)]
+    pub game: CatalogGame,
+    pub owner_name: Option<String>,
 }
 
 /// 内置游戏种子（与前端原 registry 等价，启动时 INSERT OR IGNORE）
-const BUILTIN: &[(&str, &str, &str, &str, &str, &str, &str, &str, &str, &str, i32)] = &[
-    // id, name, description, icon, players, color1, color2, cats(json), kind, path/url, room_join
-    ("snake-arena", "Snake Arena 竞技场", "多人实时贪吃蛇 - 主机权威联机，吃食物、躲蛇身，90 秒决胜负", "🕹️", "1-4", "#38bdf8", "#2563eb", "[\"多人\"]", "internal", "/games/snake-arena", 1),
-    ("pingpong", "体感乒乓 3D", "第一人称体感乒乓 - 独立部署的 Three.js + MediaPipe 游戏，经嵌入契约进场", "🏓", "1", "#34d399", "#0d9488", "[\"体感\",\"外接\"]", "external", "http://localhost:5180", 0),
-    ("embed-demo", "嵌入示例", "外部游戏接入契约的活文档：10 秒点击挑战，演示身份注入与成绩回传", "🧩", "1", "#fbbf24", "#ea580c", "[\"外接\"]", "external", "/embed-demo.html", 0),
-    ("pose-snake", "PoseSnake (四向)", "姿态控制贪吃蛇 - 挥手操控，上下左右移动", "🐍", "1-1", "#4ade80", "#059669", "[\"体感\"]", "internal", "/games/pose-snake", 0),
-    ("pose-snake-2", "PoseSnake 2 (任意方向)", "连续角度控制 - 左右转向，任意方向移动", "🐍", "1-1", "#2dd4bf", "#0891b2", "[\"体感\"]", "internal", "/games/pose-snake-2", 0),
-    ("pose-match", "Pose Match", "摆出指定姿势，匹配即得分", "🎯", "1", "#facc15", "#ea580c", "[\"体感\"]", "internal", "/games/pose-match", 0),
-    ("pose-cars", "Pose Cars", "飙车躲避游戏，考验反应速度", "🏎️", "1-2", "#f87171", "#ea580c", "[\"体感\"]", "internal", "/games/pose-cars", 0),
-    ("rl-battle", "RL Battle", "AI 强化学习对战，极限思考", "🤖", "2-4", "#a78bfa", "#4f46e5", "[\"多人\"]", "internal", "/games/rl-battle", 0),
+struct BuiltinGame {
+    id: &'static str,
+    name: &'static str,
+    description: &'static str,
+    icon: &'static str,
+    players: &'static str,
+    c1: &'static str,
+    c2: &'static str,
+    cats: &'static str,
+    kind: &'static str,
+    target: &'static str, // internal=路由, external=地址
+    room_join: i64,
+    instructions: &'static str,
+}
+
+const BUILTIN: &[BuiltinGame] = &[
+    BuiltinGame {
+        id: "snake-arena", name: "Snake Arena 竞技场",
+        description: "多人实时贪吃蛇 - 主机权威联机，吃食物、躲蛇身，90 秒决胜负",
+        icon: "🕹️", players: "1-4", c1: "#38bdf8", c2: "#2563eb", cats: "[\"多人\"]",
+        kind: "internal", target: "/games/snake-arena", room_join: 1,
+        instructions: "[\"方向键 / WASD 控制转向\",\"吃食物得分，撞墙撞蛇会死亡\",\"90 秒一局，死后 2 秒复活\",\"房主是权威主机，其他人输入经大厅中继\",\"支持单人练习，也可以开房间真人对战\"]",
+    },
+    BuiltinGame {
+        id: "pingpong", name: "体感乒乓 3D",
+        description: "第一人称体感乒乓 - 独立部署的 Three.js + MediaPipe 游戏，经嵌入契约进场",
+        icon: "🏓", players: "1", c1: "#34d399", c2: "#0d9488", cats: "[\"体感\",\"外接\"]",
+        kind: "external", target: "http://localhost:5180", room_join: 0,
+        instructions: "[\"需先启动 PingpongGame（开发：npm run dev；生产：docker :16083）\",\"摄像头模式需在 localhost 或 HTTPS 下打开\",\"成绩通过嵌入契约回传大厅\"]",
+    },
+    BuiltinGame {
+        id: "embed-demo", name: "嵌入示例",
+        description: "外部游戏接入契约的活文档：10 秒点击挑战，演示身份注入与成绩回传",
+        icon: "🧩", players: "1", c1: "#fbbf24", c2: "#ea580c", cats: "[\"外接\"]",
+        kind: "external", target: "/embed-demo.html", room_join: 0,
+        instructions: "[\"这是给外部游戏开发者看的参考实现\",\"源码：frontend/public/embed-demo.html\",\"接入只需一行 <script src=/lobby-embed.js>\"]",
+    },
+    BuiltinGame {
+        id: "pose-snake", name: "PoseSnake (四向)",
+        description: "姿态控制贪吃蛇 - 挥手操控，上下左右移动",
+        icon: "🐍", players: "1-1", c1: "#4ade80", c2: "#059669", cats: "[\"体感\"]",
+        kind: "internal", target: "/games/pose-snake", room_join: 0,
+        instructions: "[\"站立在摄像头前\",\"挥手控制蛇的移动方向\"]",
+    },
+    BuiltinGame {
+        id: "pose-snake-2", name: "PoseSnake 2 (任意方向)",
+        description: "连续角度控制 - 左右转向，任意方向移动",
+        icon: "🐍", players: "1-1", c1: "#2dd4bf", c2: "#0891b2", cats: "[\"体感\"]",
+        kind: "internal", target: "/games/pose-snake-2", room_join: 0,
+        instructions: "[\"站立在摄像头前\",\"左手向左转控制蛇向左转\",\"右手向右转控制蛇向右转\"]",
+    },
+    BuiltinGame {
+        id: "pose-match", name: "Pose Match",
+        description: "摆出指定姿势，匹配即得分",
+        icon: "🎯", players: "1", c1: "#facc15", c2: "#ea580c", cats: "[\"体感\"]",
+        kind: "internal", target: "/games/pose-match", room_join: 0,
+        instructions: "[\"屏幕显示目标姿势\",\"玩家摆出相同姿势\",\"匹配度达到 80% 即得分\"]",
+    },
+    BuiltinGame {
+        id: "pose-cars", name: "Pose Cars",
+        description: "飙车躲避游戏，考验反应速度",
+        icon: "🏎️", players: "1-2", c1: "#f87171", c2: "#ea580c", cats: "[\"体感\"]",
+        kind: "internal", target: "/games/pose-cars", room_join: 0,
+        instructions: "[\"使用左右手控制左右移动\",\"躲避对面来车\",\"坚持越久分数越高\"]",
+    },
+    BuiltinGame {
+        id: "rl-battle", name: "RL Battle",
+        description: "AI 强化学习对战，极限思考",
+        icon: "🤖", players: "2-4", c1: "#a78bfa", c2: "#4f46e5", cats: "[\"多人\"]",
+        kind: "internal", target: "/games/rl-battle", room_join: 0,
+        instructions: "[\"与 AI 进行对战\",\"思考每一步策略\",\"击败 AI 获得胜利\"]",
+    },
 ];
 
 pub fn seed(db: &Db) {
     let conn = db.0.lock().unwrap();
-    for (id, name, desc, icon, players, c1, c2, cats, kind, target, join) in BUILTIN {
+    for g in BUILTIN {
         let _ = conn.execute(
-            "INSERT OR IGNORE INTO games (id, name, description, icon, players, color1, color2, cats, kind, path, url, supports_room_join, status, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'approved', ?13)",
+            "INSERT OR IGNORE INTO games (id, name, description, icon, players, color1, color2, cats, kind, path, url, supports_room_join, instructions, status, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 'approved', ?14)",
             params![
-                id,
-                name,
-                desc,
-                icon,
-                players,
-                c1,
-                c2,
-                cats,
-                kind,
-                if *kind == "internal" { Some(*target) } else { None },
-                if *kind == "external" { Some(*target) } else { None },
-                join,
+                g.id,
+                g.name,
+                g.description,
+                g.icon,
+                g.players,
+                g.c1,
+                g.c2,
+                g.cats,
+                g.kind,
+                if g.kind == "internal" { Some(g.target) } else { None },
+                if g.kind == "external" { Some(g.target) } else { None },
+                g.room_join,
+                g.instructions,
                 now_secs() as i64
             ],
         );
     }
 }
+
+const GAME_COLS: &str = "id, name, description, icon, players, color1, color2, cats, kind, path, url, supports_room_join, instructions, status, review_note, owner_user_id";
 
 fn row_to_game(r: &rusqlite::Row) -> rusqlite::Result<CatalogGame> {
     Ok(CatalogGame {
@@ -78,21 +160,72 @@ fn row_to_game(r: &rusqlite::Row) -> rusqlite::Result<CatalogGame> {
         path: r.get(9)?,
         url: r.get(10)?,
         supports_room_join: r.get::<_, i64>(11)? != 0,
+        instructions: serde_json::from_str(&r.get::<_, String>(12)?).unwrap_or_default(),
+        status: r.get(13)?,
+        review_note: r.get(14)?,
+        owner_user_id: r.get(15)?,
     })
 }
 
-/// GET /api/games：全部已上架游戏
+/// GET /api/games：已上架游戏（仅 approved）
 pub fn list_games(db: &Db) -> Vec<CatalogGame> {
     let conn = db.0.lock().unwrap();
-    let mut stmt = conn
-        .prepare(
-            "SELECT id, name, description, icon, players, color1, color2, cats, kind, path, url, supports_room_join
-             FROM games WHERE status = 'approved' ORDER BY created_at ASC, id ASC",
-        )
-        .expect("prepare games list");
+    let sql = format!(
+        "SELECT {} FROM games WHERE status = 'approved' ORDER BY created_at ASC, id ASC",
+        GAME_COLS
+    );
+    let mut stmt = conn.prepare(&sql).expect("prepare games list");
     stmt.query_map([], |r| row_to_game(r))
         .and_then(|rows| rows.collect::<Result<Vec<_>, _>>())
         .unwrap_or_default()
+}
+
+/// GET /api/mine/games：我提交的游戏（含待审/驳回状态）
+pub fn list_my_games(db: &Db, user_id: i64) -> Vec<CatalogGame> {
+    let conn = db.0.lock().unwrap();
+    let sql = format!(
+        "SELECT {} FROM games WHERE owner_user_id = ?1 ORDER BY created_at DESC",
+        GAME_COLS
+    );
+    let mut stmt = conn.prepare(&sql).expect("prepare my games");
+    stmt.query_map(rusqlite::params![user_id], |r| row_to_game(r))
+        .and_then(|rows| rows.collect::<Result<Vec<_>, _>>())
+        .unwrap_or_default()
+}
+
+/// GET /api/admin/games：审核队列（待审优先）+ 全部记录
+pub fn list_for_review(db: &Db) -> Vec<ReviewEntry> {
+    let conn = db.0.lock().unwrap();
+    let sql = format!(
+        "SELECT {}, u.username FROM games g LEFT JOIN users u ON u.id = g.owner_user_id
+         ORDER BY CASE g.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END, g.created_at ASC",
+        GAME_COLS.split(", ").map(|c| format!("g.{}", c)).collect::<Vec<_>>().join(", ")
+    );
+    let mut stmt = conn.prepare(&sql).expect("prepare review list");
+    stmt.query_map([], |r| {
+        Ok(ReviewEntry {
+            game: row_to_game(r)?,
+            owner_name: r.get(16)?,
+        })
+    })
+    .and_then(|rows| rows.collect::<Result<Vec<_>, _>>())
+    .unwrap_or_default()
+}
+
+/// 审核动作：通过 / 驳回
+pub fn review(db: &Db, game_id: &str, approve: bool, note: &str, reviewer: i64) -> Result<(), String> {
+    let conn = db.0.lock().unwrap();
+    let status = if approve { "approved" } else { "rejected" };
+    let n = conn
+        .execute(
+            "UPDATE games SET status = ?1, review_note = ?2, reviewed_by = ?3, reviewed_at = ?4 WHERE id = ?5",
+            rusqlite::params![status, note, reviewer, now_secs() as i64, game_id],
+        )
+        .map_err(|e| e.to_string())?;
+    if n == 0 {
+        return Err("游戏不存在".to_string());
+    }
+    Ok(())
 }
 
 /// POST /api/games/submit 请求体：外部游戏自助登记
@@ -112,6 +245,8 @@ pub struct SubmitPayload {
     pub color2: String,
     #[serde(default)]
     pub cats: Vec<String>,
+    #[serde(default)]
+    pub instructions: Vec<String>,
     pub url: String,
 }
 
@@ -148,7 +283,10 @@ pub async fn submit_handler(
 
     let id = payload.id.trim().to_lowercase();
     let name = payload.name.trim().to_string();
-    let owner = authenticate(&state.db, &headers).map(|(uid, _)| uid);
+    let auth = authenticate(&state.db, &headers);
+    let owner = auth.map(|(uid, _)| uid);
+    // 管理员提交 → 即时上架；其他人 → 待审队列
+    let is_admin = owner.map(|uid| crate::auth::is_admin(&state.db, uid)).unwrap_or(false);
 
     if !valid_slug(&id) {
         return J(serde_json::json!({ "ok": false, "error": "id 需为 2-30 位小写字母/数字/连字符" }));
@@ -181,26 +319,40 @@ pub async fn submit_handler(
     let cats_json = serde_json::to_string(&cats).unwrap_or_else(|_| "[]".into());
 
     let conn = state.db.0.lock().unwrap();
+    let instructions_json =
+        serde_json::to_string(&payload.instructions).unwrap_or_else(|_| "[]".into());
+    let status = if is_admin { "approved" } else { "pending" };
     match conn.execute(
-        "INSERT INTO games (id, name, description, icon, players, color1, color2, cats, kind, url, supports_room_join, owner_user_id, status, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'external', ?9, 0, ?10, 'approved', ?11)",
+        "INSERT INTO games (id, name, description, icon, players, color1, color2, cats, kind, url, supports_room_join, instructions, owner_user_id, status, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'external', ?9, 0, ?10, ?11, ?12, ?13)",
         params![
             id,
             name,
             payload.description.trim(),
-            if payload.icon.trim().is_empty() { "🎮" } else { payload.icon.trim() },
+            if payload.icon.trim().is_empty() || payload.icon.trim().chars().count() > 4 {
+                "🎮"
+            } else {
+                payload.icon.trim()
+            },
             payload.players.trim(),
             c1,
             c2,
             cats_json,
             payload.url.trim(),
+            instructions_json,
             owner,
+            status,
             now_secs() as i64
         ],
     ) {
         Ok(_) => {
-            tracing::info!("game submitted: {} ({})", name, id);
-            J(serde_json::json!({ "ok": true, "id": id }))
+            tracing::info!("game submitted: {} ({}) status={}", name, id, status);
+            J(serde_json::json!({
+                "ok": true,
+                "id": id,
+                "status": status,
+                "message": if is_admin { "已上架" } else { "已提交，等待管理员审核" }
+            }))
         }
         Err(e) if e.to_string().contains("UNIQUE") => {
             J(serde_json::json!({ "ok": false, "error": "该 id 已被占用" }))
@@ -210,4 +362,65 @@ pub async fn submit_handler(
             J(serde_json::json!({ "ok": false, "error": "db error" }))
         }
     }
+}
+
+/// GET /api/mine/games：我提交的游戏及审核状态
+pub async fn my_games_handler(
+    axum::extract::State(state): axum::extract::State<std::sync::Arc<AppState>>,
+    headers: axum::http::HeaderMap,
+) -> axum::Json<serde_json::Value> {
+    use axum::Json as J;
+    match authenticate(&state.db, &headers) {
+        Some((uid, _)) => J(serde_json::json!({
+            "ok": true,
+            "games": list_my_games(&state.db, uid),
+        })),
+        None => J(serde_json::json!({ "ok": false, "error": "未登录" })),
+    }
+}
+
+/// POST /api/admin/games/:id/review：审核（通过 / 驳回）
+#[derive(Debug, Deserialize)]
+pub struct ReviewPayload {
+    #[serde(default)]
+    pub approve: bool,
+    #[serde(default)]
+    pub note: String,
+}
+
+pub async fn review_handler(
+    axum::extract::State(state): axum::extract::State<std::sync::Arc<AppState>>,
+    headers: axum::http::HeaderMap,
+    axum::extract::Path(game_id): axum::extract::Path<String>,
+    axum::Json(payload): axum::Json<ReviewPayload>,
+) -> axum::Json<serde_json::Value> {
+    use axum::Json as J;
+    let Some((reviewer, _)) = crate::auth::require_admin(&state.db, &headers) else {
+        return J(serde_json::json!({ "ok": false, "error": "需要管理员权限" }));
+    };
+    match review(
+        &state.db,
+        &game_id,
+        payload.approve,
+        payload.note.trim(),
+        reviewer,
+    ) {
+        Ok(()) => J(serde_json::json!({
+            "ok": true,
+            "status": if payload.approve { "approved" } else { "rejected" }
+        })),
+        Err(e) => J(serde_json::json!({ "ok": false, "error": e })),
+    }
+}
+
+/// GET /api/admin/games：审核台
+pub async fn admin_list_handler(
+    axum::extract::State(state): axum::extract::State<std::sync::Arc<AppState>>,
+    headers: axum::http::HeaderMap,
+) -> axum::Json<serde_json::Value> {
+    use axum::Json as J;
+    if crate::auth::require_admin(&state.db, &headers).is_none() {
+        return J(serde_json::json!({ "ok": false, "error": "需要管理员权限" }));
+    }
+    J(serde_json::json!({ "ok": true, "games": list_for_review(&state.db) }))
 }

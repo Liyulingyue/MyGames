@@ -93,6 +93,9 @@ async fn main() {
         .route("/health", get(health_handler))
         .route("/api/games", get(catalog_games_handler))
         .route("/api/games/submit", post(catalog::submit_handler))
+        .route("/api/mine/games", get(catalog::my_games_handler))
+        .route("/api/admin/games", get(catalog::admin_list_handler))
+        .route("/api/admin/games/:id/review", post(catalog::review_handler))
         .route("/api/rooms", get(rooms_handler))
         .route("/api/scores", post(submit_score))
         .route("/api/leaderboard", get(leaderboard_handler))
@@ -596,14 +599,24 @@ async fn register_handler(
     };
 
     let conn = state.db.0.lock().unwrap();
+    // 首个注册账号自动成为管理员（平台的审核者）——之后注册的都不是
+    let is_first_user: i64 = conn
+        .query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0))
+        .unwrap_or(0);
+    let admin_flag = if is_first_user == 0 { 1 } else { 0 };
     match conn.execute(
-        "INSERT INTO users (username, pass_hash, created_at) VALUES (?1, ?2, ?3)",
-        rusqlite::params![username, hash, now_secs() as i64],
+        "INSERT INTO users (username, pass_hash, is_admin, created_at) VALUES (?1, ?2, ?3, ?4)",
+        rusqlite::params![username, hash, admin_flag, now_secs() as i64],
     ) {
         Ok(_) => {
             let id = conn.last_insert_rowid();
-            info!("user registered: {} (id {})", username, id);
-            Json(serde_json::json!({ "ok": true, "user_id": id, "username": username }))
+            info!("user registered: {} (id {}) admin={}", username, id, admin_flag == 1);
+            Json(serde_json::json!({
+                "ok": true,
+                "user_id": id,
+                "username": username,
+                "is_admin": admin_flag == 1,
+            }))
         }
         Err(e) if e.to_string().contains("UNIQUE") => {
             Json(serde_json::json!({ "ok": false, "error": "用户名已被占用" }))

@@ -30,6 +30,31 @@ pub fn authenticate(db: &Db, headers: &axum::http::HeaderMap) -> Option<(i64, St
     .ok()
 }
 
+/// 该用户是否为管理员
+pub fn is_admin(db: &Db, user_id: i64) -> bool {
+    let conn = db.0.lock().unwrap();
+    conn.query_row(
+        "SELECT is_admin FROM users WHERE id = ?1",
+        rusqlite::params![user_id],
+        |r| r.get::<_, i64>(0),
+    )
+    .map(|v| v != 0)
+    .unwrap_or(false)
+}
+
+/// 校验令牌并要求管理员身份，否则返回 None
+pub fn require_admin(
+    db: &Db,
+    headers: &axum::http::HeaderMap,
+) -> Option<(i64, String)> {
+    let (uid, _name) = authenticate(db, headers)?;
+    if is_admin(db, uid) {
+        Some((uid, _name))
+    } else {
+        None
+    }
+}
+
 pub fn hash_password(password: &str) -> Result<String, String> {
     let salt = SaltString::generate(&mut OsRng);
     Argon2::default()

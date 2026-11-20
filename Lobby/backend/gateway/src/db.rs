@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS users (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     username   TEXT UNIQUE NOT NULL,
     pass_hash  TEXT NOT NULL,
+    is_admin   INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS sessions (
@@ -43,8 +44,12 @@ CREATE TABLE IF NOT EXISTS games (
     path               TEXT,
     url                TEXT,
     supports_room_join INTEGER DEFAULT 0,
+    instructions       TEXT DEFAULT '[]',
     owner_user_id      INTEGER,
     status             TEXT DEFAULT 'approved',
+    review_note        TEXT DEFAULT '',
+    reviewed_by        INTEGER,
+    reviewed_at        INTEGER,
     created_at         INTEGER NOT NULL
 );
 "#;
@@ -56,6 +61,12 @@ impl Db {
         }
         let conn = Connection::open(path)?;
         conn.execute_batch(SCHEMA)?;
+        // 旧库平滑迁移：已存在的表补列（列已存在时静默忽略）
+        let _ = conn.execute_batch("ALTER TABLE games ADD COLUMN instructions TEXT DEFAULT '[]'");
+        let _ = conn.execute_batch("ALTER TABLE games ADD COLUMN review_note TEXT DEFAULT ''");
+        let _ = conn.execute_batch("ALTER TABLE games ADD COLUMN reviewed_by INTEGER");
+        let _ = conn.execute_batch("ALTER TABLE games ADD COLUMN reviewed_at INTEGER");
+        let _ = conn.execute_batch("ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0");
         Ok(Db(Mutex::new(conn)))
     }
 }
