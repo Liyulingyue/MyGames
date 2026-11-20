@@ -337,8 +337,9 @@ pub async fn submit_handler(
     };
     let url = payload.url.trim().to_string();
 
-    let conn = state.db.0.lock().unwrap();
+    // 锁纪律：is_admin 在拿 conn 锁之前算完，绝不嵌套获取
     let is_admin = crate::auth::is_admin(&state.db, owner);
+    let conn = state.db.0.lock().unwrap();
 
     // 幂等 upsert：已存在 → 校验归属后更新（URL 锁定：approved 且 URL 变更 → 回 pending）
     let existing: Option<(Option<i64>, String, String)> = conn
