@@ -94,9 +94,14 @@ REST：`GET /health`、`GET /api/games`、`GET /api/rooms`（当前房间与人�
 | 接口 | 说明 |
 |------|------|
 | `GET /api/games` | 全部已上架游戏（内置种子 + 自助登记） |
-| `POST /api/games/submit` | 自助登记外部单机游戏：`{id(小写slug), name, url, icon?, players?, color1?, color2?, cats?, description?, instructions?}`，字段服务端校验；带 Bearer 会记录归属 |
+| `POST /api/games/submit` | 自助登记外部单机游戏：`{id(小写slug), name, url, icon?, players?, color1?, color2?, cats?, description?, instructions?}`，字段服务端校验；**管理员提交即时上架，其他人进入待审队列** |
+| `GET /api/admin/games` | 管理员审核台（待审优先 + 全部记录） |
+| `POST /api/admin/games/:id/review` | 审核动作 `{approve, note?}`，通过上架 / 驳回 |
+| `GET /api/mine/games` | 提交者查询自己的游戏与审核状态 |
 
 前端入口：游戏列表页右上角 **「+ 登记你的游戏」** → `/submit-game` 表单 → 提交后立刻出现在游戏墙与详情页。
+**准入规则**：管理员提交即时上架；其他人提交进入待审队列，经 `/admin` 审核台放行（平台首个注册的账号自动成为管理员；
+也可用运维工具 `cargo run -p gateway --bin admin -- grant-admin <用户名>` 提权）。
 联机对战与成绩上报仍是选做的高级包（SDK / 嵌入契约，见下）。
 
 ## 游戏接入指南
