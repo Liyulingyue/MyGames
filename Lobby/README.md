@@ -102,6 +102,15 @@ REST：`GET /health`、`GET /api/games`、`GET /api/rooms`（当前房间与人�
 前端入口：游戏列表页右上角 **「+ 登记你的游戏」** → `/submit-game` 表单 → 提交后立刻出现在游戏墙与详情页。
 **准入规则**：管理员提交即时上架；其他人提交进入待审队列，经 `/admin` 审核台放行（平台首个注册的账号自动成为管理员；
 也可用运维工具 `cargo run -p gateway --bin admin -- grant-admin <用户名>` 提权）。
+
+**CLI 部署注册**（开发者中心 `/developer` 生成 Key 后）：
+
+```bash
+curl -O http://<lobby>/register.mjs          # 注册脚本（零依赖，Node ≥18）
+node register.mjs ./game.meta.json --lobby http://<lobby> --key dk_xxx
+```
+
+策略（服务端执行）：新 id 进审核队列；本人重注册=更新元数据；**URL 变更回待审**；他人 id 拒绝。
 联机对战与成绩上报仍是选做的高级包（SDK / 嵌入契约，见下）。
 
 ## 游戏接入指南
