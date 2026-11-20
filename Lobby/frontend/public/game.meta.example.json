@@ -1,0 +1,12 @@
+{
+  "id": "my-game",
+  "name": "我的游戏",
+  "description": "一句话介绍你的游戏",
+  "icon": "🎮",
+  "players": "1",
+  "color1": "#38bdf8",
+  "color2": "#2563eb",
+  "cats": ["单机"],
+  "instructions": ["操作方式", "得分规则"],
+  "url": "https://your-game.example.com/play"
+}

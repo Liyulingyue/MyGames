@@ -122,6 +122,27 @@ export default function SubmitGame() {
     )
   }
 
+  // 登记需要开发者身份：未登录先引导登录（账号即开发者）
+  const user = useAuthStore((s) => s.user)
+  if (!user) {
+    return (
+      <Layout>
+        <Header title="📝 登记你的游戏" showBack />
+        <main className="p-16 text-center">
+          <p className="text-6xl mb-5">🔑</p>
+          <p className="text-xl font-bold text-gray-700">登记需要先登录</p>
+          <p className="text-gray-400 text-sm mt-2 max-w-md mx-auto leading-relaxed">
+            账号即开发者身份——登录后可在开发者中心生成 Key，
+            用 CLI 部署注册，或直接在此表单登记（匿名提交已停用）。
+          </p>
+          <Link to="/" className="inline-block mt-6 btn-secondary px-5 py-2.5 rounded-xl font-bold text-sm">
+            回游戏列表登录
+          </Link>
+        </main>
+      </Layout>
+    )
+  }
+
   return (
     <Layout>
       <Header title="📝 登记你的游戏" showBack />
