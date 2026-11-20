@@ -87,11 +87,22 @@ export default function Header({ title = 'MyGames', showBack = false }: HeaderPr
         <div className="flex items-center gap-3">
           {user ? (
             <>
+              <Link
+                to="/admin"
+                className="px-3.5 py-2 rounded-xl text-sm font-bold text-indigo-600 hover:bg-indigo-50 transition-colors"
+              >
+                🛡️ 审核台
+              </Link>
               <span className="inline-flex items-center gap-2.5 px-2.5 py-1.5 rounded-full bg-white border border-gray-200 shadow-sm">
                 <span className="w-8 h-8 rounded-full bg-gradient-to-br from-[var(--brand-from)] to-[var(--brand-to)] text-white font-extrabold flex items-center justify-center text-sm">
                   {user.username.slice(0, 1)}
                 </span>
                 <span className="text-sm font-bold text-gray-700 pr-1">{user.username}</span>
+                {user.is_admin && (
+                  <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 text-[10px] font-extrabold">
+                    ADMIN
+                  </span>
+                )}
               </span>
               <button
                 onClick={() => logout()}

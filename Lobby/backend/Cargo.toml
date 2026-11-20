@@ -5,6 +5,8 @@ members = [
     "protocol",
     "utils",
 ]
+# 注意：新增了 admin 运维二进制后，裸 `cargo run` 无法自动选择目标，
+# 必须用 `cargo run -p gateway`（dev 脚本已带 -p）。
 
 [workspace.package]
 version = "0.1.0"

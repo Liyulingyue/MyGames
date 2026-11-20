@@ -137,6 +137,15 @@ export default function AuthModal() {
         <p className="text-xs text-gray-400 mt-5 text-center">
           登录后游戏内玩家名会自动使用你的用户名，成绩计入排行榜
         </p>
+        <div className="text-center mt-3">
+          <button
+            onClick={closeModal}
+            className="text-sm text-gray-400 hover:text-indigo-500 transition-colors"
+          >
+            暂不登录，以访客身份游玩 →
+          </button>
+          <p className="text-[11px] text-gray-300 mt-1">访客自动获得临时名，可游玩与联机（成绩不关联账号）</p>
+        </div>
         </div>
       </div>
     </div>,

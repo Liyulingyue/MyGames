@@ -20,6 +20,15 @@ export interface CatalogGame {
   url?: string | null
   supportsRoomJoin: boolean
   instructions?: string[]
+  /** 审核状态：approved 已上架 / pending 待审核 / rejected 已驳回 */
+  status?: string
+  reviewNote?: string
+  ownerUserId?: number
+}
+
+/** 审核队列条目（管理台） */
+export interface ReviewEntry extends CatalogGame {
+  owner_name?: string | null
 }
 
 interface CatalogState {

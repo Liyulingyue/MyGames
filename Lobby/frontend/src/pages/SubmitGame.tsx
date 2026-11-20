@@ -2,7 +2,7 @@
  * 游戏登记页（/submit-game）—— 单机游戏自助上架。
  * 填一张表 → 大厅立刻展示；要报成绩再加一行 lobby-embed.js（见嵌入契约）。
  */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Header, Layout } from '../components'
 import { useCatalog } from '../games/catalog'
@@ -33,6 +33,22 @@ export default function SubmitGame() {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [doneId, setDoneId] = useState<string | null>(null)
+  const [pending, setPending] = useState(false) // 提交后是否进入待审
+  const [mine, setMine] = useState<
+    { id: string; name: string; icon: string; status: string; reviewNote?: string }[]
+  >([])
+
+  // 我的提交列表（需登录）
+  useEffect(() => {
+    if (!token) {
+      setMine([])
+      return
+    }
+    fetch('/api/mine/games', { headers: { Authorization: `Bearer ${token}` } })
+      .then((r) => r.json())
+      .then((d) => setMine(d.games ?? []))
+      .catch(() => {})
+  }, [token])
 
   const toggleCat = (c: string) =>
     setCats((prev) => (prev.includes(c) ? prev.filter((x) => x !== c) : [...prev, c].slice(0, 4)))
@@ -63,8 +79,9 @@ export default function SubmitGame() {
       })
       const d = await r.json()
       if (!r.ok || d.ok === false) throw new Error(d.error ?? '提交失败')
-      await reload()
+      setPending(d.status === 'pending')
       setDoneId(d.id)
+      await reload()
     } catch (err) {
       setError(err instanceof Error ? err.message : '提交失败')
     } finally {
@@ -77,13 +94,19 @@ export default function SubmitGame() {
       <Layout>
         <Header title="登记成功" showBack />
         <main className="p-16 text-center">
-          <p className="text-6xl mb-5">🎉</p>
-          <p className="text-xl font-bold text-gray-800">「{name}」已上架！</p>
-          <p className="text-gray-400 text-sm mt-2">它现在出现在游戏列表里，任何访客都能看到并进入。</p>
+          <p className="text-6xl mb-5">{pending ? '⏳' : '🎉'}</p>
+          <p className="text-xl font-bold text-gray-800">「{name}」{pending ? '已提交，等待审核' : '已上架！'}</p>
+          <p className="text-gray-400 text-sm mt-2 max-w-md mx-auto leading-relaxed">
+            {pending
+              ? '管理员通过后它会自动出现在游戏列表里。在「我的提交」里可以随时查看状态。'
+              : '它现在出现在游戏列表里，任何访客都能看到并进入。'}
+          </p>
           <div className="mt-8 flex gap-3 justify-center">
-            <Link to={`/game/${doneId}`} className="btn-primary px-6 py-3 rounded-xl text-white font-bold text-sm">
-              查看它的详情页
-            </Link>
+            {!pending && (
+              <Link to={`/game/${doneId}`} className="btn-primary px-6 py-3 rounded-xl text-white font-bold text-sm">
+                查看它的详情页
+              </Link>
+            )}
             <Link to="/" className="btn-secondary px-6 py-3 rounded-xl font-bold text-sm">
               回游戏列表
             </Link>
@@ -227,6 +250,42 @@ export default function SubmitGame() {
             {busy ? '提交中…' : '登记上架'}
           </button>
         </form>
+
+        {/* 我的提交 */}
+        {token && mine.length > 0 && (
+          <section className="mt-8">
+            <h2 className="text-lg font-bold text-gray-700 mb-3 flex items-center gap-2">
+              <div className="section-line" /> 我的提交
+            </h2>
+            <div className="space-y-2">
+              {mine.map((g) => (
+                <div key={g.id} className="glass-card rounded-2xl px-5 py-3 flex items-center gap-3">
+                  <span className="text-xl">{g.icon}</span>
+                  <span className="text-sm font-bold text-gray-700">{g.name}</span>
+                  <span className="font-mono text-xs text-gray-400">{g.id}</span>
+                  {g.reviewNote && <span className="text-xs text-red-400">· {g.reviewNote}</span>}
+                  <span
+                    className={`ml-auto px-2.5 py-1 rounded-full text-xs font-bold border ${
+                      g.status === 'approved'
+                        ? 'bg-green-50 text-green-700 border-green-200'
+                        : g.status === 'rejected'
+                          ? 'bg-red-50 text-red-700 border-red-200'
+                          : 'bg-amber-50 text-amber-700 border-amber-200'
+                    }`}
+                  >
+                    {g.status === 'approved' ? '✅ 已上架' : g.status === 'rejected' ? '❌ 已驳回' : '⏳ 待审核'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {!token && (
+          <p className="text-xs text-gray-400 mt-6 text-center leading-relaxed">
+            登录后可以查看自己的提交状态（当前为匿名提交，同样会进入审核队列）。
+          </p>
+        )}
       </main>
     </Layout>
   )

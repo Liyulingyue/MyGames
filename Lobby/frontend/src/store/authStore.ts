@@ -9,6 +9,7 @@ import { makeGuestName } from '../../packages/game-sdk/src/index'
 export interface AuthUser {
   id: number
   username: string
+  is_admin?: boolean
 }
 
 interface AuthState {
@@ -62,12 +63,16 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   login: async (username, password) => {
-    const d = await postJson<{ token: string; user_id: number; username: string }>(
+    const d = await postJson<{ token: string; user_id: number; username: string; is_admin?: boolean }>(
       '/api/auth/login',
       { username, password },
     )
     localStorage.setItem(TOKEN_KEY, d.token)
-    set({ token: d.token, user: { id: d.user_id, username: d.username }, modalOpen: false })
+    set({
+      token: d.token,
+      user: { id: d.user_id, username: d.username, is_admin: d.is_admin === true },
+      modalOpen: false,
+    })
   },
 
   register: async (username, password) => {

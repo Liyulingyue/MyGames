@@ -637,12 +637,18 @@ async fn login_handler(
     let conn = state.db.0.lock().unwrap();
     let row = conn
         .query_row(
-            "SELECT id, pass_hash FROM users WHERE username = ?1",
+            "SELECT id, pass_hash, is_admin FROM users WHERE username = ?1",
             rusqlite::params![username],
-            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
+            |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i64>(2)?,
+                ))
+            },
         )
         .ok();
-    let Some((user_id, pass_hash)) = row else {
+    let Some((user_id, pass_hash, is_admin)) = row else {
         return Json(serde_json::json!({ "ok": false, "error": "用户名或密码错误" }));
     };
     if !auth::verify_password(&payload.password, &pass_hash) {
@@ -660,7 +666,14 @@ async fn login_handler(
         return Json(serde_json::json!({ "ok": false, "error": "db error" }));
     }
     info!("user login: {} (session {}d)", username, SESSION_TTL_SECS / 86400);
-    Json(serde_json::json!({ "ok": true, "token": token, "user_id": user_id, "username": username, "expires_at": expires }))
+    Json(serde_json::json!({
+        "ok": true,
+        "token": token,
+        "user_id": user_id,
+        "username": username,
+        "is_admin": is_admin != 0,
+        "expires_at": expires
+    }))
 }
 
 /// POST /api/auth/logout：作废当前会话
@@ -685,10 +698,16 @@ async fn me_handler(
     headers: axum::http::HeaderMap,
 ) -> axum::response::Response {
     match auth::authenticate(&state.db, &headers) {
-        Some((user_id, username)) => (
-            axum::http::StatusCode::OK,
-            Json(serde_json::json!({ "ok": true, "user": { "id": user_id, "username": username } })),
-        ),
+        Some((user_id, username)) => {
+            let is_admin = auth::is_admin(&state.db, user_id);
+            (
+                axum::http::StatusCode::OK,
+                Json(serde_json::json!({
+                    "ok": true,
+                    "user": { "id": user_id, "username": username, "is_admin": is_admin }
+                })),
+            )
+        }
         None => (
             axum::http::StatusCode::UNAUTHORIZED,
             Json(serde_json::json!({ "ok": false, "error": "未登录或会话过期" })),

@@ -2,6 +2,9 @@
 name = "gateway"
 version.workspace = true
 edition.workspace = true
+# 包内有两个二进制（gateway 主服务 + src/bin/admin 运维工具），
+# 显式指定默认目标，保证 `cargo run -p gateway` 仍启动主服务
+default-run = "gateway"
 
 [dependencies]
 tokio.workspace = true
