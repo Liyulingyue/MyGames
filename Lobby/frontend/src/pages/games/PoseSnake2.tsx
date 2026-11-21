@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { GameDock } from '../../components'
 import { Camera, GameStartPanel, createMpSession, startGameLoop, sfx, type MpSession } from '../../games/kit'
+import { Header } from '../../components'
 import RoomLobbyPanel from '../../components/RoomLobbyPanel'
 import { SettingsRow, SettingsSlider, SettingsSeg, SettingsToggle } from './settings-ui'
 
@@ -924,29 +925,32 @@ export default function PoseSnake3D() {
 
   return (
     <>
-      <GameDock title="🐍 PoseSnake 3D" settings={settingsNode} />
-
-      {/* 房间大厅阶段：平台舞台（纸面+点阵），不渲染游戏画面 */}
-      {mpPhase === 'lobby' && !gameStarted && (
+      {/* 房间大厅阶段：平台域——Header 在场 + 房间大厅面板（还没"进游戏"） */}
+      {mpPhase === 'lobby' && !gameStarted ? (
         <>
+          <Header title="🌐 房间大厅 · PoseSnake 3D" />
           <div className="fixed inset-0 z-0" style={{ background: 'var(--paper)' }} />
           <div className="bg-grid fixed inset-0 z-0 pointer-events-none" />
-          <RoomLobbyPanel
-            roomId={mpRoom}
-            players={lobbyPlayers}
-            isHost={iAmHost}
-            myId={mpRef.current?.myId() ?? null}
-            onToggleReady={toggleReady}
-            onStart={hostStart}
-            subtitle="PoseSnake 3D"
-            isPublic={mpPublic}
-            onTogglePublic={iAmHost ? togglePublic : null}
-          />
+          <div className="relative z-10">
+            <RoomLobbyPanel
+              roomId={mpRoom}
+              players={lobbyPlayers}
+              isHost={iAmHost}
+              myId={mpRef.current?.myId() ?? null}
+              onToggleReady={toggleReady}
+              onStart={hostStart}
+              subtitle="PoseSnake 3D"
+              isPublic={mpPublic}
+              onTogglePublic={iAmHost ? togglePublic : null}
+            />
+          </div>
         </>
-      )}
+      ) : (
+        <>
+      <GameDock title="🐍 PoseSnake 3D" settings={settingsNode} />
 
       {/* 对局舞台 */}
-      <main className="relative h-screen w-full overflow-hidden bg-[var(--paper)]" style={{ visibility: mpPhase === 'lobby' && !gameStarted ? 'hidden' : 'visible' }}>
+      <main className="relative h-screen w-full overflow-hidden bg-[var(--paper)]">
         {/* 3D 舞台 */}
         <div ref={mountRef} className="absolute inset-0" />
 
@@ -1067,6 +1071,8 @@ export default function PoseSnake3D() {
           </div>
         )}
       </main>
+        </>
+      )}
     </>
   )
 }
