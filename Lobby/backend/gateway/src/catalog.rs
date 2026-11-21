@@ -94,10 +94,10 @@ const BUILTIN: &[BuiltinGame] = &[
     },
     BuiltinGame {
         id: "pose-cars", name: "Pose Cars 3D",
-        description: "3D 第一人称飙车 - 体感方向盘转向，躲避迎面车流",
+        description: "3D 障碍赛 - 七车道计时冲线，加速带减速带弯道离心，碰撞掉速",
         icon: "🏎️", players: "1-2", c1: "#f87171", c2: "#ea580c", cats: "[\"体感\"]",
         kind: "internal", target: "/games/pose-cars", room_join: 0, counts: "[1]",
-        instructions: "[\"双手举起当方向盘，倾斜转向\",\"← → / A D 键盘同样可玩\",\"第一人称视角躲避迎面车流\",\"坚持越久分数越高\"]",
+        instructions: "[\"双手举起当方向盘，倾斜转向\",\"踩绿加速带提速，红减速带拖慢\",\"撞车掉速不秒杀，擦路缘也蹭速\",\"计时冲线，用时越短越强\"]",
     },
 ];
 
