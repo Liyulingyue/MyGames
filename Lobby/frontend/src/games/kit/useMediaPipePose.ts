@@ -117,6 +117,13 @@ export function useMediaPipePose(
   }, [onDirectionChange, onPoseResult])
 
   const workerRef = useRef<Worker | null>(null)
+  /** 最近两次检测结果（供插值绘制，骨架与视频同帧率平滑） */
+  const smoothRef = useRef<{
+    prev: Array<{ x: number; y: number }> | null
+    cur: Array<{ x: number; y: number }> | null
+    tPrev: number
+    tCur: number
+  }>({ prev: null, cur: null, tPrev: 0, tCur: 0 })
   const lastVideoTimeRef = useRef(-1)
   const lastSendRef = useRef(0)
   const inflightRef = useRef(false)
@@ -221,15 +228,16 @@ export function useMediaPipePose(
     }
     if (msg.type === 'result') {
       engineRef.current.lastMs = msg.ms ?? 0
-      const video = videoRef.current
-      const canvas = canvasRef.current
-      if (canvas && video) {
-        if (msg.landmarks) {
-          drawSkeleton(canvas, video.videoWidth || 640, video.videoHeight || 480, msg.landmarks)
-        } else {
-          const ctx = canvas.getContext('2d')
-          ctx?.clearRect(0, 0, canvas.width, canvas.height)
-        }
+      // 骨架改由插值绘制循环渲染（60fps 平滑）；这里只更新样本与游戏回调
+      const sm = smoothRef.current
+      sm.prev = sm.cur
+      sm.tPrev = sm.tCur
+      sm.cur = (msg.landmarks as Array<{ x: number; y: number }> | null) ?? null
+      sm.tCur = performance.now()
+      if (!msg.landmarks) {
+        const canvas = canvasRef.current
+        const ctx = canvas?.getContext('2d')
+        if (canvas && ctx) ctx.clearRect(0, 0, canvas.width, canvas.height)
       }
       handleResults(msg.landmarks ?? null)
     }
@@ -318,6 +326,34 @@ export function useMediaPipePose(
     raf = requestAnimationFrame(loop)
     return () => cancelAnimationFrame(raf)
   }, [enabled, videoRef])
+
+  // 骨架插值绘制：检测结果 25-30fps 且可能突发到达，视频却是 60fps 连续流——
+  // 若只在"结果到达的瞬间"重画骨架，消息一延迟骨架就冻结、消息突发就跳帧。
+  // 每个渲染帧在最近两次检测结果之间插值，骨架与视频一样顺滑。
+  useEffect(() => {
+    if (!enabled) return
+    let raf = 0
+    function drawLoop(now: number) {
+      raf = requestAnimationFrame(drawLoop)
+      const canvas = canvasRef.current
+      const sm = smoothRef.current
+      if (!canvas || !sm.cur) return
+      const video = videoRef.current
+      const w = video?.videoWidth || 640
+      const h = video?.videoHeight || 480
+      const span = Math.max(16, sm.tCur - sm.tPrev)
+      const alpha = Math.max(0, Math.min(1, (now - sm.tPrev) / span))
+      const cur = sm.cur
+      const prev = sm.prev
+      const pts =
+        prev && prev.length === cur.length
+          ? cur.map((c, i) => ({ x: prev[i].x + (c.x - prev[i].x) * alpha, y: prev[i].y + (c.y - prev[i].y) * alpha }))
+          : cur
+      drawSkeleton(canvas, w, h, pts)
+    }
+    raf = requestAnimationFrame(drawLoop)
+    return () => cancelAnimationFrame(raf)
+  }, [enabled, canvasRef, videoRef])
 
   return {
     poseResult,
