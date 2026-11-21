@@ -165,6 +165,7 @@ pub fn list_games(db: &Db) -> Vec<CatalogGame> {
 }
 
 /// GET /api/mine/games：我提交的游戏（含待审/驳回状态）
+/// GET /api/mine/games：我的作品（含已下架/已移除——作者自己看得到全量）
 pub fn list_my_games(db: &Db, user_id: i64) -> Vec<CatalogGame> {
     let conn = db.0.lock().unwrap();
     let sql = format!(
@@ -224,10 +225,13 @@ pub fn review(db: &Db, game_id: &str, action: &str, note: &str, reviewer: i64) -
         "restore" => "approved",
         other => return Err(format!("未知审核动作: {}", other)),
     };
+    // 管理员下架/恢复：置/清"管理员强制"标记（作者不能自行恢复被管理员下架的作品）
+    let admin_flag = if action == "offline" { 1i64 } else { 0i64 };
     let n = conn
         .execute(
-            "UPDATE games SET status = ?1, review_note = ?2, reviewed_by = ?3, reviewed_at = ?4 WHERE id = ?5",
-            rusqlite::params![status, note, reviewer, now_secs() as i64, game_id],
+            "UPDATE games SET status = ?1, review_note = ?2, reviewed_by = ?3, reviewed_at = ?4,
+                offlined_by_admin = ?5 WHERE id = ?6",
+            rusqlite::params![status, note, reviewer, now_secs() as i64, admin_flag, game_id],
         )
         .map_err(|e| e.to_string())?;
     if n == 0 {
@@ -278,6 +282,185 @@ pub struct SubmitPayload {
 
 fn default_players() -> String {
     "1".to_string()
+}
+
+/// 作者对自己作品的操作请求
+#[derive(Debug, Deserialize)]
+pub struct MyGameAction {
+    /// edit / unpublish / republish / remove / restore
+    pub action: String,
+    /// edit 时的字段（可选：只传要改的）
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub icon: Option<String>,
+    #[serde(default)]
+    pub cats: Option<Vec<String>>,
+    #[serde(default)]
+    pub instructions: Option<Vec<String>>,
+    #[serde(default)]
+    pub player_counts: Option<Vec<i64>>,
+    #[serde(default)]
+    pub url: Option<String>,
+}
+
+/// POST /api/mine/games/:id —— 作者对自己作品的自助操作（编辑/下架/移除/恢复）。
+/// 治理边界：
+/// - 展示信息（名称/简介/图标/分类/人数/说明）作者可改，即时生效；
+/// - 改 URL（换地址）= 回待审重审（URL 锁定，平台不替作者担保新地址）；
+/// - 作者可自行下架/移除自己的作品（自主权），但被**管理员**下架的不能自行恢复；
+/// - 移除为软删除（记录与归属保留，可恢复）。
+pub async fn my_game_action_handler(
+    axum::extract::State(state): axum::extract::State<std::sync::Arc<AppState>>,
+    headers: axum::http::HeaderMap,
+    axum::extract::Path(game_id): axum::extract::Path<String>,
+    axum::Json(payload): axum::Json<MyGameAction>,
+) -> axum::Json<serde_json::Value> {
+    use axum::Json as J;
+    let Some((uid, _)) = authenticate(&state.db, &headers) else {
+        return J(serde_json::json!({ "ok": false, "error": "未登录" }));
+    };
+
+    let conn = state.db.0.lock().unwrap();
+    // 仅作者本人（或管理员）可操作
+    let row: Option<(Option<i64>, String, Option<String>, i64)> = conn
+        .query_row(
+            "SELECT owner_user_id, status, url, offlined_by_admin FROM games WHERE id = ?1",
+            rusqlite::params![game_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .ok();
+    let Some((owner, status, url, offlined_by_admin)) = row else {
+        return J(serde_json::json!({ "ok": false, "error": "作品不存在" }));
+    };
+    if owner != Some(uid) {
+        return J(serde_json::json!({ "ok": false, "error": "只能操作自己的作品" }));
+    }
+
+    match payload.action.as_str() {
+        "edit" => {
+            let name = payload
+                .name
+                .as_ref()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty() && s.chars().count() <= 30);
+            let url_changed = match payload.url.as_ref() {
+                Some(u) if !u.trim().is_empty() => Some(u.trim().to_string()) != url,
+                _ => false,
+            };
+            // URL 变更 → 回待审；其余字段即时生效
+            let new_status = if url_changed && status == "approved" {
+                "pending"
+            } else {
+                status.as_str()
+            };
+            let res = conn.execute(
+                "UPDATE games SET name = COALESCE(?2, name), description = COALESCE(?3, description),
+                    icon = COALESCE(?4, icon), cats = COALESCE(?5, cats),
+                    instructions = COALESCE(?6, instructions),
+                    player_counts = COALESCE(?7, player_counts),
+                    url = COALESCE(?8, url), status = ?9
+                 WHERE id = ?1",
+                rusqlite::params![
+                    game_id,
+                    name,
+                    payload.description,
+                    payload.icon,
+                    payload.cats.map(|c| serde_json::to_string(&c).unwrap_or_default()),
+                    payload
+                        .instructions
+                        .map(|c| serde_json::to_string(&c).unwrap_or_default()),
+                    payload
+                        .player_counts
+                        .map(|c| serde_json::to_string(&c).unwrap_or_default()),
+                    payload.url.map(|u| u.trim().to_string()),
+                    new_status,
+                ],
+            );
+            match res {
+                Ok(_) => J(serde_json::json!({
+                    "ok": true,
+                    "status": new_status,
+                    "note": if url_changed { "地址已变更，作品回到待审核" } else { "已更新" }
+                })),
+                Err(e) => J(serde_json::json!({ "ok": false, "error": e.to_string() })),
+            }
+        }
+        "unpublish" => {
+            // 作者主动下架（自主权）；管理员强制下架的不受影响（仍标记 admin）
+            let _ = conn.execute(
+                "UPDATE games SET status = 'offline' WHERE id = ?1",
+                rusqlite::params![game_id],
+            );
+            J(serde_json::json!({ "ok": true, "status": "offline" }))
+        }
+        "republish" => {
+            if offlined_by_admin != 0 {
+                return J(serde_json::json!({
+                    "ok": false,
+                    "error": "作品被管理员下架，需联系管理员恢复"
+                }));
+            }
+            if status == "deleted" {
+                return J(serde_json::json!({ "ok": false, "error": "已移除的作品请用恢复" }));
+            }
+            let _ = conn.execute(
+                "UPDATE games SET status = 'approved' WHERE id = ?1",
+                rusqlite::params![game_id],
+            );
+            J(serde_json::json!({ "ok": true, "status": "approved" }))
+        }
+        "remove" => {
+            // 软删除：记录与归属保留，作者可恢复；不物理删除成绩关联
+            let _ = conn.execute(
+                "UPDATE games SET status = 'deleted' WHERE id = ?1",
+                rusqlite::params![game_id],
+            );
+            J(serde_json::json!({ "ok": true, "status": "deleted" }))
+        }
+        "restore" => {
+            let _ = conn.execute(
+                "UPDATE games SET status = CASE WHEN status = 'deleted' THEN 'pending' ELSE status END
+                 WHERE id = ?1",
+                rusqlite::params![game_id],
+            );
+            J(serde_json::json!({ "ok": true }))
+        }
+        other => J(serde_json::json!({ "ok": false, "error": format!("未知操作: {}", other) })),
+    }
+}
+
+/// DELETE /api/admin/games/:id —— 管理员彻底删除（有成绩关联时拒绝，防数据断链）
+pub async fn admin_delete_handler(
+    axum::extract::State(state): axum::extract::State<std::sync::Arc<AppState>>,
+    headers: axum::http::HeaderMap,
+    axum::extract::Path(game_id): axum::extract::Path<String>,
+) -> axum::Json<serde_json::Value> {
+    use axum::Json as J;
+    if crate::auth::require_admin(&state.db, &headers).is_none() {
+        return J(serde_json::json!({ "ok": false, "error": "需要管理员权限" }));
+    }
+    let conn = state.db.0.lock().unwrap();
+    let scores: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM scores WHERE game_type = ?1",
+            rusqlite::params![game_id],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    if scores > 0 {
+        return J(serde_json::json!({
+            "ok": false,
+            "error": format!("该作品有 {} 条成绩记录，不能物理删除——请改为下架", scores)
+        }));
+    }
+    match conn.execute("DELETE FROM games WHERE id = ?1", rusqlite::params![game_id]) {
+        Ok(n) if n > 0 => J(serde_json::json!({ "ok": true, "deleted": true })),
+        Ok(_) => J(serde_json::json!({ "ok": false, "error": "作品不存在" })),
+        Err(e) => J(serde_json::json!({ "ok": false, "error": e.to_string() })),
+    }
 }
 
 fn valid_hex(c: &str) -> bool {

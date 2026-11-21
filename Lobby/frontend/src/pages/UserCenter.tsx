@@ -6,20 +6,14 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Header, Layout } from '../components'
 import { useAuthStore } from '../store/authStore'
+import MyWorkCard, { type MyWork } from './games/MyWorkCard'
 
-interface MineGame {
+interface MineGame extends MyWork {
   id: string
   name: string
   icon: string
   status: string
   reviewNote?: string
-}
-
-const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
-  approved: { label: '✅ 已上架', cls: 'bg-[#bbf7d0] text-[#14532d]' },
-  pending: { label: '⏳ 待审核', cls: 'bg-[#fef3c7] text-[#92400e]' },
-  rejected: { label: '❌ 已驳回', cls: 'bg-[#fecaca] text-[#7f1d1d]' },
-  offline: { label: '⛔ 已下架', cls: 'bg-[#e5e7eb] text-[#374151]' },
 }
 
 export default function UserCenter() {
@@ -29,16 +23,22 @@ export default function UserCenter() {
   const [mine, setMine] = useState<MineGame[]>([])
   const [loading, setLoading] = useState(true)
 
-  useEffect(() => {
-    if (!token) {
-      setLoading(false)
-      return
-    }
+  const reload = () => {
+    if (!token) return
     fetch('/api/mine/games', { headers: { Authorization: `Bearer ${token}` } })
       .then((r) => r.json())
       .then((d) => setMine(d.games ?? []))
       .catch(() => {})
       .finally(() => setLoading(false))
+  }
+
+  useEffect(() => {
+    if (!token) {
+      setLoading(false)
+      return
+    }
+    reload()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token])
 
   if (!user) {
@@ -139,47 +139,7 @@ export default function UserCenter() {
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {mine.map((g) => (
-                <div
-                  key={g.id}
-                  className="rounded-2xl border-2 border-[var(--ink)] bg-white p-4 shadow-[3px_3px_0_var(--ink)] flex flex-col gap-2"
-                >
-                  <div className="flex items-start gap-3">
-                    <span
-                      className="w-11 h-11 rounded-xl border-2 border-[var(--ink)] flex items-center justify-center text-2xl flex-shrink-0 shadow-[2px_2px_0_var(--ink)]"
-                      style={{ background: 'var(--paper)' }}
-                    >
-                      {g.icon}
-                    </span>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-extrabold text-gray-900 truncate">{g.name}</p>
-                      <p className="text-[11px] text-gray-400 font-mono truncate">{g.id}</p>
-                    </div>
-                    <span
-                      className={`px-2.5 py-1 rounded-lg border-2 border-[var(--ink)] text-xs font-extrabold flex-shrink-0 ${
-                        (STATUS_BADGE[g.status] ?? STATUS_BADGE.pending).cls
-                      }`}
-                    >
-                      {(STATUS_BADGE[g.status] ?? STATUS_BADGE.pending).label}
-                    </span>
-                  </div>
-                  {g.reviewNote && (
-                    <p className="text-[11px] text-[var(--bad)] font-bold">审核意见：{g.reviewNote}</p>
-                  )}
-                  <div className="flex gap-2 mt-1">
-                    <Link
-                      to={`/game/${g.id}`}
-                      className="btn-secondary px-3 py-1.5 rounded-lg text-xs font-extrabold"
-                    >
-                      查看详情
-                    </Link>
-                    <Link
-                      to="/developer"
-                      className="px-3 py-1.5 rounded-lg text-xs font-extrabold border-2 border-[var(--ink)] bg-white hover:translate-y-[-1px] transition-all"
-                    >
-                      开发者中心
-                    </Link>
-                  </div>
-                </div>
+                <MyWorkCard key={g.id} work={g} token={token ?? ''} onChanged={reload} />
               ))}
             </div>
           )}

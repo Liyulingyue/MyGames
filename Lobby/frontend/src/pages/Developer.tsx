@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react'
 import { Header, Layout } from '../components'
 import { useCatalog } from '../games/catalog'
 import { useAuthStore } from '../store/authStore'
+import MyWorkCard from './games/MyWorkCard'
 
 const PALETTE: [string, string, string][] = [
   ['🔵 蓝', '#38bdf8', '#2563eb'],
@@ -23,13 +24,6 @@ interface MineGame {
   icon: string
   status: string
   reviewNote?: string
-}
-
-const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
-  approved: { label: '✅ 已上架', cls: 'bg-[#bbf7d0] text-[#14532d]' },
-  pending: { label: '⏳ 待审核', cls: 'bg-[#fef3c7] text-[#92400e]' },
-  rejected: { label: '❌ 已驳回', cls: 'bg-[#fecaca] text-[#7f1d1d]' },
-  offline: { label: '⛔ 已下架', cls: 'bg-[#e5e7eb] text-[#374151]' },
 }
 
 export default function Developer() {
@@ -360,23 +354,13 @@ export default function Developer() {
             </div>
 
             <div className="glass-card rounded-3xl p-6">
-              <p className="font-extrabold text-gray-900 mb-3">我的提交（{mine.length}）</p>
+              <p className="font-extrabold text-gray-900 mb-3">我的作品（{mine.length}）</p>
               {mine.length === 0 ? (
                 <p className="text-gray-500 text-xs font-medium">还没有提交记录。</p>
               ) : (
-                <div className="space-y-2.5">
+                <div className="space-y-3">
                   {mine.map((g) => (
-                    <div key={g.id} className="flex items-center gap-2.5 border-2 border-[var(--ink)] rounded-xl px-3.5 py-2 bg-white shadow-[2px_2px_0_var(--ink)]">
-                      <span className="text-lg">{g.icon}</span>
-                      <span className="text-xs font-extrabold text-gray-700 flex-1 truncate">{g.name}</span>
-                      <span
-                        className={`px-2 py-0.5 rounded-lg border-2 border-[var(--ink)] text-[11px] font-extrabold ${
-                          (STATUS_BADGE[g.status] ?? STATUS_BADGE.pending).cls
-                        }`}
-                      >
-                        {(STATUS_BADGE[g.status] ?? STATUS_BADGE.pending).label}
-                      </span>
-                    </div>
+                    <MyWorkCard key={g.id} work={g} token={token ?? ''} onChanged={loadMine} />
                   ))}
                 </div>
               )}

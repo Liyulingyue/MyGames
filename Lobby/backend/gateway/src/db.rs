@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS games (
     review_note        TEXT DEFAULT '',
     reviewed_by        INTEGER,
     reviewed_at        INTEGER,
+    offlined_by_admin  INTEGER NOT NULL DEFAULT 0,
     created_at         INTEGER NOT NULL
 );
 "#;
@@ -81,6 +82,10 @@ impl Db {
         let _ = conn.execute_batch("ALTER TABLE games ADD COLUMN reviewed_by INTEGER");
         let _ = conn.execute_batch("ALTER TABLE games ADD COLUMN reviewed_at INTEGER");
         let _ = conn.execute_batch("ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0");
+        // 管理员强制下架标记：作者不能自行恢复被管理员下架的作品
+        let _ = conn.execute_batch(
+            "ALTER TABLE games ADD COLUMN offlined_by_admin INTEGER NOT NULL DEFAULT 0",
+        );
         Ok(Db(Mutex::new(conn)))
     }
 }

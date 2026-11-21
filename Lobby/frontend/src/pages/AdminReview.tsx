@@ -223,6 +223,24 @@ export default function AdminReview() {
                       ↩ 恢复上架
                     </button>
                   )}
+                  {g.status !== 'pending' && (
+                    <button
+                      onClick={async () => {
+                        if (!token) return
+                        if (!confirm(`彻底删除「${g.name}」？该操作不可撤销（有成绩记录的作品会被拒绝删除）。`)) return
+                        const r = await fetch(`/api/admin/games/${g.id}/delete`, {
+                          method: 'POST',
+                          headers: { Authorization: `Bearer ${token}` },
+                        })
+                        const d = await r.json()
+                        setError(d.ok === false ? d.error : null)
+                        load()
+                      }}
+                      className="px-3 py-1.5 rounded-lg text-xs font-extrabold bg-white text-gray-400 border-2 border-[var(--ink)] hover:text-[var(--bad)] hover:bg-[#fee2e2] transition-all"
+                    >
+                      🗑 彻底删除
+                    </button>
+                  )}
                 </div>
               ))}
             </div>

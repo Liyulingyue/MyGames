@@ -119,6 +119,8 @@ async fn main() {
         .route("/api/games", get(catalog_games_handler))
         .route("/api/games/submit", post(catalog::submit_handler))
         .route("/api/mine/games", get(catalog::my_games_handler))
+        .route("/api/mine/games/:id", post(catalog::my_game_action_handler))
+        .route("/api/admin/games/:id/delete", post(catalog::admin_delete_handler))
         .route("/api/admin/games", get(catalog::admin_list_handler))
         .route("/api/admin/games/:id/review", post(catalog::review_handler))
         .route("/api/rooms", get(rooms_handler))
