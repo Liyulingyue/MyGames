@@ -47,7 +47,8 @@ export default function Developer() {
   const [icon, setIcon] = useState('🎮')
   const [description, setDescription] = useState('')
   const [instructions, setInstructions] = useState('')
-  const [players, setPlayers] = useState('1')
+  const [mode, setMode] = useState<'solo' | 'multi'>('solo')
+  const [maxPlayers, setMaxPlayers] = useState(2)
   const [cats, setCats] = useState<string[]>([])
   const [palette, setPalette] = useState(0)
   const [formError, setFormError] = useState<string | null>(null)
@@ -120,10 +121,11 @@ export default function Developer() {
           name: name.trim(),
           description: description.trim(),
           icon: icon.trim() || '🎮',
-          players: players.trim() || '1',
           color1: PALETTE[palette][1],
           color2: PALETTE[palette][2],
           cats,
+          mode,
+          maxPlayers: mode === 'multi' ? maxPlayers : 1,
           instructions: instructions.split('\n').map((l) => l.trim()).filter(Boolean),
           url: url.trim(),
         }),
@@ -211,41 +213,63 @@ export default function Developer() {
                   required
                 />
               </div>
-              <div className="grid grid-cols-3 gap-4">
-                <div>
-                  <label className="text-xs font-extrabold text-gray-500 mb-1.5 block">图标（emoji）</label>
-                  <input
-                    value={icon}
-                    onChange={(e) => setIcon(e.target.value)}
-                    className="input-field w-full px-4 py-2.5 text-sm text-center"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-extrabold text-gray-500 mb-1.5 block">人数</label>
-                  <input
-                    value={players}
-                    onChange={(e) => setPlayers(e.target.value)}
-                    placeholder="1"
-                    className="input-field w-full px-4 py-2.5 rounded-xl text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-extrabold text-gray-500 mb-1.5 block">配色</label>
-                  <select
-                    value={palette}
-                    onChange={(e) => setPalette(Number(e.target.value))}
-                    className="input-field w-full px-3 py-2.5 rounded-xl text-sm"
+          <div className="grid grid-cols-3 gap-4">
+            <div>
+              <label className="text-xs font-extrabold text-gray-500 mb-1.5 block">图标（emoji）</label>
+              <input
+                value={icon}
+                onChange={(e) => setIcon(e.target.value)}
+                className="input-field w-full px-4 py-2.5 text-sm text-center"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="text-xs font-extrabold text-gray-500 mb-1.5 block">游戏模式（能力声明，决定大厅是否提供联机房间）</label>
+              <div className="flex gap-2">
+                {([
+                  { v: 'solo', label: '🎮 单机' },
+                  { v: 'multi', label: '👥 多人联机' },
+                ] as const).map((m) => (
+                  <button
+                    key={m.v}
+                    type="button"
+                    onClick={() => setMode(m.v)}
+                    className={`flex-1 px-4 py-2.5 rounded-xl text-sm font-extrabold transition-all ${
+                      mode === m.v
+                        ? 'bg-[var(--ink)] text-white shadow-[2px_2px_0_rgba(20,20,20,0.3)]'
+                        : 'bg-white text-gray-500 border-2 border-[var(--ink)] hover:translate-x-[-1px] hover:translate-y-[-1px]'
+                    }`}
                   >
-                    {PALETTE.map(([label], i) => (
-                      <option key={i} value={i}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                    {m.label}
+                  </button>
+                ))}
               </div>
+            </div>
+          </div>
+          {mode === 'multi' && (
+            <div className="grid grid-cols-3 gap-4">
               <div>
-                <label className="text-xs font-extrabold text-gray-500 mb-1.5 block">简介</label>
+                <label className="text-xs font-extrabold text-gray-500 mb-1.5 block">最大人数（含房主）</label>
+                <select
+                  value={maxPlayers}
+                  onChange={(e) => setMaxPlayers(Number(e.target.value))}
+                  className="input-field w-full px-3 py-2.5 rounded-xl text-sm"
+                >
+                  {[2, 3, 4, 5, 6, 7, 8].map((n) => (
+                    <option key={n} value={n}>
+                      {n} 人
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="sm:col-span-2 flex items-end">
+                <p className="text-xs text-gray-400 font-medium">
+                  房间容量按此钳制——超过上限的加入请求会被服务端拒绝。
+                </p>
+              </div>
+            </div>
+          )}
+          <div>
+            <label className="text-xs font-extrabold text-gray-500 mb-1.5 block">简介</label>
                 <textarea
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}

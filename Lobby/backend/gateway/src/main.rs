@@ -299,10 +299,14 @@ async fn join_room(
                 }
                 None => {
                     let room_id = generate_id();
-                    let max = payload
+                    let mut max = payload
                         .max_players
                         .unwrap_or(DEFAULT_MAX_PLAYERS)
                         .clamp(1, 8);
+                    // 目录登记的多人上限是玩法规则：房间容量按它钳制（系统执行，不替作者规划）
+                    if let Some(catalog_max) = catalog::get_max_players(&state.db, &payload.game_type) {
+                        max = max.min(catalog_max as usize).max(1);
+                    }
                     let players = vec![(player_id.to_string(), payload.player_name.clone())];
                     rooms.insert(
                         room_id.clone(),

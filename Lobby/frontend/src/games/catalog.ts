@@ -19,6 +19,10 @@ export interface CatalogGame {
   path?: string | null
   url?: string | null
   supportsRoomJoin: boolean
+  /** 游戏模式：solo 单机 / multi 多人联机（能力声明） */
+  mode?: 'solo' | 'multi'
+  /** 多人模式最大人数（房间容量由服务端按此钳制） */
+  maxPlayers?: number
   instructions?: string[]
   /** 审核状态：approved 已上架 / pending 待审核 / rejected 已驳回 */
   status?: string

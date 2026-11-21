@@ -50,6 +50,8 @@ CREATE TABLE IF NOT EXISTS games (
     path               TEXT,
     url                TEXT,
     supports_room_join INTEGER DEFAULT 0,
+    mode               TEXT DEFAULT 'solo',
+    max_players        INTEGER DEFAULT 0,
     instructions       TEXT DEFAULT '[]',
     owner_user_id      INTEGER,
     status             TEXT DEFAULT 'approved',
@@ -74,6 +76,8 @@ impl Db {
         conn.execute_batch(SCHEMA)?;
         // 旧库平滑迁移：已存在的表补列（列已存在时静默忽略）
         let _ = conn.execute_batch("ALTER TABLE games ADD COLUMN instructions TEXT DEFAULT '[]'");
+        let _ = conn.execute_batch("ALTER TABLE games ADD COLUMN mode TEXT DEFAULT 'solo'");
+        let _ = conn.execute_batch("ALTER TABLE games ADD COLUMN max_players INTEGER DEFAULT 0");
         let _ = conn.execute_batch("ALTER TABLE games ADD COLUMN review_note TEXT DEFAULT ''");
         let _ = conn.execute_batch("ALTER TABLE games ADD COLUMN reviewed_by INTEGER");
         let _ = conn.execute_batch("ALTER TABLE games ADD COLUMN reviewed_at INTEGER");
