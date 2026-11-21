@@ -99,7 +99,9 @@ REST：`GET /health`、`GET /api/games`、`GET /api/rooms`（当前房间与人�
 | `POST /api/admin/games/:id/review` | 审核动作 `{approve, note?}`，通过上架 / 驳回 |
 | `GET /api/mine/games` | 提交者查询自己的游戏与审核状态 |
 
-前端入口：游戏列表页右上角 **「+ 登记你的游戏」** → `/submit-game` 表单 → 提交后立刻出现在游戏墙与详情页。
+前端入口：**开发者中心 `/developer`**（Header 头像进入，或登录后从用户中心）——
+同一页面集成：开发者 Key 生成/轮换 · 部署时 CLI 注册（下载 register.mjs + meta 示例）·
+在线登记表单（提交审核）· 我的提交状态。
 **准入规则**：管理员提交即时上架；其他人提交进入待审队列，经 `/admin` 审核台放行（平台首个注册的账号自动成为管理员；
 也可用运维工具 `cargo run -p gateway --bin admin -- grant-admin <用户名>` 提权）。
 
