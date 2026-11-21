@@ -46,12 +46,11 @@ export default function AuthModal() {
       onClick={closeModal}
     >
       <div
-        className="w-96 max-w-[92vw] rounded-3xl bg-white shadow-2xl overflow-hidden modal-in"
+        className="w-96 max-w-[92vw] rounded-3xl bg-white border-2 border-[var(--ink)] shadow-[7px_7px_0_var(--ink)] overflow-hidden modal-in"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* 渐变头带 */}
-        <div className="relative bg-gradient-to-br from-[var(--brand-from)] to-[var(--brand-to)] px-8 py-6">
-          <div className="absolute -right-8 -top-10 w-36 h-36 rounded-full bg-white/15 blur-lg" />
+        {/* 头带：渐变 + 粗黑下边 */}
+        <div className="relative bg-gradient-to-br from-[var(--brand)] to-[var(--brand-2)] px-8 py-5 border-b-2 border-[var(--ink)]">
           <div className="relative z-10 flex items-center justify-between">
             <h2 className="text-xl font-extrabold text-white">
               {mode === 'login' ? '👋 欢迎回来' : '🚀 加入 MyGames'}
@@ -60,7 +59,7 @@ export default function AuthModal() {
               ✕
             </button>
           </div>
-          <p className="text-white/80 text-xs mt-1 relative z-10">
+          <p className="text-white/85 text-xs mt-1 relative z-10 font-semibold">
             {mode === 'login' ? '登录后玩家名自动使用账号名' : '注册即获得专属游戏身份'}
           </p>
         </div>
@@ -137,14 +136,14 @@ export default function AuthModal() {
         <p className="text-xs text-gray-400 mt-5 text-center">
           登录后游戏内玩家名会自动使用你的用户名，成绩计入排行榜
         </p>
-        <div className="text-center mt-3">
+        <div className="text-center mt-3 pb-1">
           <button
             onClick={closeModal}
-            className="text-sm text-gray-400 hover:text-indigo-500 transition-colors"
+            className="text-sm font-bold text-gray-400 hover:text-[var(--brand)] transition-colors"
           >
             暂不登录，以访客身份游玩 →
           </button>
-          <p className="text-[11px] text-gray-300 mt-1">访客自动获得临时名，可游玩与联机（成绩不关联账号）</p>
+          <p className="text-[11px] text-gray-300 mt-1 font-semibold">访客自动获得临时名，可游玩与联机（成绩不关联账号）</p>
         </div>
         </div>
       </div>

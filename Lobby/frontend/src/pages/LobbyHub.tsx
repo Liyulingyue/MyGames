@@ -21,7 +21,7 @@ function PlayerSlots({ count, max }: { count: number; max: number }) {
       {Array.from({ length: max }).map((_, i) => (
         <span
           key={i}
-          className={`w-2.5 h-2.5 rounded-full ${i < count ? 'bg-green-500' : 'bg-gray-300'}`}
+          className={`w-3 h-3 rounded-full border-2 border-[var(--ink)] ${i < count ? 'bg-[#22c55e]' : 'bg-white'}`}
         />
       ))}
     </span>
@@ -74,64 +74,67 @@ export default function LobbyHub() {
 
       <main className="w-full px-6 lg:px-10 pb-16">
         {/* 标题 + 在线状态 */}
-        <div className="pt-7 pb-6 flex items-center justify-between flex-wrap gap-4">
+        <div className="pt-8 pb-6 flex items-center justify-between flex-wrap gap-4">
           <div>
-            <h1 className="text-3xl font-extrabold text-gray-800 flex items-center gap-3">
+            <h1 className="text-3xl font-extrabold flex items-center gap-3">
               🎮 游戏大厅
-              <span className="w-3 h-3 rounded-full bg-green-500 animate-pulse" />
+              <span className="w-3.5 h-3.5 rounded-full border-2 border-[var(--ink)] bg-[#22c55e] animate-pulse" />
             </h1>
-            <p className="text-gray-500 mt-1.5">开房间、约好友、实时联机 —— 房间实时刷新，点「加入」即刻进场</p>
+            <p className="text-gray-600 mt-1.5 font-semibold">
+              开房间、约好友、实时联机 —— 房间实时刷新，点「加入」即刻进场
+            </p>
           </div>
-          <div className="flex gap-3">
-            <div className="px-5 py-2.5 rounded-2xl bg-white border border-gray-200 shadow-sm text-center min-w-24">
-              <p className="text-2xl font-extrabold text-indigo-500 font-mono">{rooms.length}</p>
-              <p className="text-xs text-gray-400">在线房间</p>
+          <div className="flex gap-4">
+            <div className="px-6 py-3 rounded-2xl border-2 border-[var(--ink)] bg-white shadow-[4px_4px_0_var(--ink)] text-center min-w-28">
+              <p className="text-2xl font-extrabold text-[var(--brand)] font-mono">{rooms.length}</p>
+              <p className="text-xs text-gray-500 font-bold">在线房间</p>
             </div>
-            <div className="px-5 py-2.5 rounded-2xl bg-white border border-gray-200 shadow-sm text-center min-w-24">
-              <p className="text-2xl font-extrabold text-emerald-500 font-mono">{playersOnline}</p>
-              <p className="text-xs text-gray-400">对局中玩家</p>
+            <div className="px-6 py-3 rounded-2xl border-2 border-[var(--ink)] bg-white shadow-[4px_4px_0_var(--ink)] text-center min-w-28">
+              <p className="text-2xl font-extrabold text-[#16a34a] font-mono">{playersOnline}</p>
+              <p className="text-xs text-gray-500 font-bold">对局中玩家</p>
             </div>
           </div>
         </div>
 
         {/* 房间板 */}
         <section className="w-full">
-          <h2 className="text-lg font-bold text-gray-700 mb-4 flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" /> 当前房间
+          <h2 className="text-lg font-extrabold mb-4 flex items-center gap-2">
+            <span className="w-3.5 h-3.5 rounded-full border-2 border-[var(--ink)] bg-red-500 animate-pulse" />
+            当前房间
           </h2>
           {rooms.length === 0 ? (
             <div className="glass-card rounded-3xl px-10 py-14 text-center">
               <div className="relative w-28 h-28 mx-auto mb-5">
-                <div className="absolute inset-0 rounded-full bg-indigo-100" />
-                <div className="absolute inset-3 rounded-full bg-white shadow-inner flex items-center justify-center text-4xl">
+                <div className="absolute inset-0 rounded-2xl border-2 border-[var(--ink)] bg-white shadow-[4px_4px_0_var(--ink)] rotate-6" />
+                <div className="absolute inset-0 rounded-2xl border-2 border-[var(--ink)] bg-[var(--paper)] flex items-center justify-center text-5xl -rotate-3">
                   🎮
                 </div>
-                <span className="absolute -right-2 -top-1 text-2xl float-art">✨</span>
+                <span className="absolute -right-3 -top-2 text-2xl float-art">✨</span>
               </div>
-              <p className="text-lg font-bold text-gray-700">现在还没有房间</p>
-              <p className="text-gray-400 text-sm mt-2 max-w-md mx-auto leading-relaxed">
+              <p className="text-lg font-extrabold text-gray-800">现在还没有房间</p>
+              <p className="text-gray-500 text-sm mt-2 max-w-md mx-auto leading-relaxed font-medium">
                 从下面的游戏里「开新房间」，房间就会出现在这里；好友打开大厅即可看到并一键加入。
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-5">
+            <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-6">
               {rooms.map((r) => {
                 const game = games.find((g) => g.id === r.game_type)
                 const joinable = !!game?.supportsRoomJoin && r.player_count < r.max_players
                 return (
                   <div key={r.id} className="game-card rounded-3xl p-5 flex items-center gap-4">
                     <div
-                      className="w-16 h-16 rounded-2xl flex items-center justify-center text-3xl flex-shrink-0"
+                      className="w-16 h-16 rounded-2xl border-2 border-[var(--ink)] flex items-center justify-center text-3xl flex-shrink-0 shadow-[3px_3px_0_var(--ink)]"
                       style={game ? artStyle(game) : { background: '#9ca3af' }}
                     >
                       {game?.icon ?? '🎮'}
                     </div>
                     <div className="flex-1 min-w-0">
-                      <p className="font-bold text-gray-800 truncate">{game?.name ?? r.game_type}</p>
-                      <p className="text-xs text-gray-400 font-mono mt-0.5">{r.id.slice(0, 10)}</p>
+                      <p className="font-extrabold text-gray-900 truncate">{game?.name ?? r.game_type}</p>
+                      <p className="text-xs text-gray-500 font-mono mt-0.5">{r.id.slice(0, 10)}</p>
                       <div className="flex items-center gap-2 mt-2">
                         <PlayerSlots count={r.player_count} max={r.max_players} />
-                        <span className="text-xs text-gray-400">
+                        <span className="text-xs text-gray-500 font-bold">
                           {r.player_count}/{r.max_players} 人
                         </span>
                       </div>
@@ -139,12 +142,12 @@ export default function LobbyHub() {
                     {joinable ? (
                       <button
                         onClick={() => navigate(`${launchPathOf(game!, playerName)}&room=${encodeURIComponent(r.id)}`)}
-                        className="btn-primary px-6 py-2.5 rounded-xl text-white font-bold text-sm flex-shrink-0"
+                        className="btn-primary px-6 py-2.5 rounded-xl text-sm flex-shrink-0"
                       >
                         加入 →
                       </button>
                     ) : (
-                      <span className="text-gray-400 text-sm flex-shrink-0 px-3">
+                      <span className="tag flex-shrink-0">
                         {r.player_count >= r.max_players ? '已满员' : '进行中'}
                       </span>
                     )}
@@ -156,28 +159,28 @@ export default function LobbyHub() {
         </section>
 
         {/* 开新房间 */}
-        <section className="w-full mt-10">
-          <h2 className="text-lg font-bold text-gray-700 mb-4 flex items-center gap-2">
+        <section className="w-full mt-12">
+          <h2 className="text-lg font-extrabold mb-4 flex items-center gap-2">
             <div className="section-line" /> 开新房间
           </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-3 gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-3 gap-6">
             {multiplayerGames.map((game) => (
-              <div key={game.id} className="glass-card rounded-3xl p-5 flex items-center gap-4">
+              <div key={game.id} className="game-card rounded-3xl p-5 flex items-center gap-4">
                 <div
-                  className="w-14 h-14 rounded-2xl flex items-center justify-center text-3xl flex-shrink-0"
+                  className="w-14 h-14 rounded-xl border-2 border-[var(--ink)] flex items-center justify-center text-3xl flex-shrink-0 shadow-[3px_3px_0_var(--ink)]"
                   style={artStyle(game)}
                 >
                   {game.icon}
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="font-bold text-gray-800 truncate">{game.name}</p>
-                  <p className="text-xs text-gray-400 mt-0.5">
+                  <p className="font-extrabold text-gray-900 truncate">{game.name}</p>
+                  <p className="text-xs text-gray-500 mt-0.5 font-semibold">
                     最多 {game.players} 人 · 你将成为房主（权威主机）
                   </p>
                 </div>
                 <button
                   onClick={() => navigate(launchPathOf(game, playerName))}
-                  className="btn-primary px-6 py-2.5 rounded-xl text-white font-bold text-sm flex-shrink-0"
+                  className="btn-primary px-6 py-2.5 rounded-xl text-sm flex-shrink-0"
                 >
                   开新房间
                 </button>
@@ -187,28 +190,28 @@ export default function LobbyHub() {
         </section>
 
         {/* 联机指引 */}
-        <section className="w-full mt-10 glass-card rounded-3xl px-8 py-6">
-          <h2 className="text-lg font-bold text-gray-700 mb-4">和朋友联机，三步就行</h2>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <section className="w-full mt-12 glass-card rounded-3xl px-8 py-7">
+          <h2 className="text-lg font-extrabold mb-5">和朋友联机，三步就行</h2>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
             {[
               { n: 1, t: '开新房间', d: '房主从上方选择游戏，点「开新房间」直接进入对局准备' },
               { n: 2, t: '房间上墙', d: '房间立即出现在本页「当前房间」，所有人实时可见' },
               { n: 3, t: '好友加入', d: '好友点「加入」，输入经大厅中继给房主，即刻同场对战' },
             ].map((s) => (
               <div key={s.n} className="flex gap-3 items-start">
-                <span className="w-8 h-8 rounded-full bg-primary-50 text-primary-600 font-extrabold flex items-center justify-center flex-shrink-0">
+                <span className="w-9 h-9 rounded-xl border-2 border-[var(--ink)] bg-[var(--brand-2)] text-white font-extrabold flex items-center justify-center flex-shrink-0 shadow-[2px_2px_0_var(--ink)]">
                   {s.n}
                 </span>
                 <div>
-                  <p className="font-bold text-gray-800 text-sm">{s.t}</p>
-                  <p className="text-xs text-gray-400 mt-1 leading-relaxed">{s.d}</p>
+                  <p className="font-extrabold text-gray-900 text-sm">{s.t}</p>
+                  <p className="text-xs text-gray-500 mt-1 leading-relaxed">{s.d}</p>
                 </div>
               </div>
             ))}
           </div>
         </section>
 
-        <footer className="mt-14 text-center text-gray-400 text-sm">
+        <footer className="mt-14 text-center text-gray-500 text-sm font-semibold">
           <p>MyGames · AI 游戏平台</p>
         </footer>
       </main>

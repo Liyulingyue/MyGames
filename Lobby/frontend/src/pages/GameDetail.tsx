@@ -28,10 +28,10 @@ export default function GameDetail() {
   const catalogLoaded = useCatalog((s) => s.loaded)
   const navigate = useNavigate()
   const playerName = useGameStore((s) => s.playerName)
+
   const [rooms, setRooms] = useState<LiveRoom[]>([])
   const [leaders, setLeaders] = useState<LeaderRow[]>([])
 
-  // 该游戏的实时房间 + 排行榜
   useEffect(() => {
     if (!game) return
     let alive = true
@@ -57,9 +57,9 @@ export default function GameDetail() {
     return (
       <Layout>
         <Header title="游戏详情" showBack />
-        <main className="p-16 text-center text-gray-400">
-          <p className="text-5xl mb-4 animate-pulse">🕹️</p>
-          <p className="text-lg">加载中…</p>
+        <main className="p-16 text-center">
+          <p className="text-6xl mb-4 animate-pulse">🕹️</p>
+          <p className="text-lg font-bold text-gray-500">加载中…</p>
         </main>
       </Layout>
     )
@@ -69,9 +69,10 @@ export default function GameDetail() {
     return (
       <Layout>
         <Header title="游戏详情" showBack />
-        <main className="p-16 text-center text-gray-500">
-          <p className="text-5xl mb-4">🔍</p>
-          <p className="text-lg">找不到游戏「{id}」，请回游戏列表查看。</p>
+        <main className="p-16 text-center">
+          <p className="text-6xl mb-4">🔍</p>
+          <p className="text-lg font-bold text-gray-700">找不到游戏「{id}」</p>
+          <p className="text-gray-400 text-sm mt-2">请回游戏列表查看。</p>
         </main>
       </Layout>
     )
@@ -90,92 +91,95 @@ export default function GameDetail() {
     navigate(`${launchPathOf(game, playerName)}&room=${encodeURIComponent(room.id)}`)
   }
 
+
   return (
     <Layout>
       <Header title={`${game.icon} ${game.name}`} showBack />
 
-      <main className="max-w-5xl mx-auto px-6 pb-12">
-        {/* 头部：渐变横幅 */}
-        <div className="pt-7">
-          <div
-            className="shine relative overflow-hidden rounded-3xl px-10 py-9 shadow-lg"
-            style={artStyle(game)}
-          >
-            <div className="absolute inset-0 bg-grid opacity-30" />
-            <div className="absolute -right-12 -top-16 w-72 h-72 rounded-full bg-white/15 blur-xl" />
-            <div className="relative z-10 flex items-center gap-6 flex-wrap">
-              <div className="w-24 h-24 rounded-3xl bg-white/25 backdrop-blur flex items-center justify-center text-5xl shadow-lg flex-shrink-0">
-                {game.icon}
-              </div>
-              <div className="flex-1 min-w-64">
-                <h1 className="text-3xl font-extrabold text-white drop-shadow">{game.name}</h1>
-                <p className="text-white/85 mt-1.5 leading-relaxed">{game.description}</p>
-                <div className="flex flex-wrap gap-2 mt-3">
-                  <span className="px-3 py-1 rounded-full bg-white/20 border border-white/30 text-white text-xs font-bold">
-                    {game.players} 人
+      <main className="max-w-5xl mx-auto px-6 pb-16">
+        {/* 渐变横幅 */}
+        <div
+          className="relative overflow-hidden rounded-3xl border-2 border-[var(--ink)] shadow-[8px_8px_0_var(--ink)] px-10 py-9 mt-8"
+          style={artStyle(game)}
+        >
+          <div className="absolute inset-0 bg-grid opacity-40" />
+          <div className="relative z-10 flex items-center gap-6 flex-wrap">
+            <div className="w-24 h-24 rounded-2xl border-2 border-[var(--ink)] bg-white/85 flex items-center justify-center text-5xl shadow-[4px_4px_0_var(--ink)] flex-shrink-0 game-icon">
+              {game.icon}
+            </div>
+            <div className="flex-1 min-w-64">
+              <h1 className="text-3xl font-extrabold text-white drop-shadow-[2px_2px_0_rgba(0,0,0,0.45)]">
+                {game.name}
+              </h1>
+              <p className="text-white/95 mt-1.5 leading-relaxed font-semibold">{game.description}</p>
+              <div className="flex flex-wrap gap-2 mt-3">
+                <span className="px-3 py-1 rounded-lg border-2 border-[var(--ink)] bg-white text-xs font-extrabold">
+                  {game.players} 人
+                </span>
+                <span className="px-3 py-1 rounded-lg border-2 border-[var(--ink)] bg-[var(--brand-2)] text-white text-xs font-extrabold">
+                  {game.kind === 'external' ? '🔗 外接游戏' : '📦 内置游戏'}
+                </span>
+                {game.cats.map((c) => (
+                  <span key={c} className="px-3 py-1 rounded-lg border-2 border-[var(--ink)] bg-white/85 text-xs font-extrabold">
+                    {c}
                   </span>
-                  <span className="px-3 py-1 rounded-full bg-white/20 border border-white/30 text-white text-xs font-bold">
-                    {game.kind === 'external' ? '🔗 外接游戏' : '📦 内置游戏'}
-                  </span>
-                  {game.cats.map((c) => (
-                    <span key={c} className="px-3 py-1 rounded-full bg-white/20 border border-white/30 text-white text-xs font-bold">
-                      {c}
-                    </span>
-                  ))}
-                </div>
+                ))}
               </div>
             </div>
           </div>
         </div>
 
-        {/* 主内容：说明 + 侧栏 */}
+        {/* 主内容 */}
         <div className="flex gap-6 mt-8 items-start flex-wrap">
-          <div className="flex-1 min-w-72 space-y-5">
+          <div className="flex-1 min-w-72 space-y-6">
             {/* 玩法说明 */}
-            <div className="glass-card rounded-2xl p-6">
-              <h2 className="font-bold text-gray-800 mb-3 flex items-center gap-2">
+            <div className="glass-card rounded-3xl p-6">
+              <h2 className="font-extrabold mb-4 flex items-center gap-2">
                 <div className="section-line" /> 玩法说明
               </h2>
-              <ol className="space-y-2.5">
+              <ol className="space-y-3">
                 {game.instructions?.map((line, i) => (
-                  <li key={i} className="flex items-start gap-3 text-sm text-gray-600">
-                    <span className="w-6 h-6 rounded-full bg-primary-50 text-primary-600 flex items-center justify-center text-xs font-bold flex-shrink-0 mt-0.5">
+                  <li key={i} className="flex items-start gap-3 text-sm text-gray-700">
+                    <span className="w-7 h-7 rounded-lg border-2 border-[var(--ink)] bg-[var(--brand-2)] text-white flex items-center justify-center text-xs font-extrabold flex-shrink-0">
                       {i + 1}
                     </span>
-                    <span className="pt-1">{line}</span>
+                    <span className="pt-1 font-medium">{line}</span>
                   </li>
                 )) ?? <li className="text-gray-400 text-sm">暂无说明</li>}
               </ol>
             </div>
 
-            {/* 该游戏的实时房间 */}
-            <div className="glass-card rounded-2xl p-6">
-              <h2 className="font-bold text-gray-800 mb-3 flex items-center gap-2">
+            {/* 实时房间 */}
+            <div className="glass-card rounded-3xl p-6">
+              <h2 className="font-extrabold mb-4 flex items-center gap-2">
                 <div className="section-line" />
-                <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" /> 实时房间
+                <span className="w-3 h-3 rounded-full border-2 border-[var(--ink)] bg-red-500 animate-pulse" /> 实时房间
               </h2>
               {rooms.length === 0 ? (
-                <p className="text-gray-400 text-sm">
+                <p className="text-gray-500 text-sm font-medium">
                   暂无进行中的房间 —— 点"开始游戏"创建第一个，好友可在首页看到它。
                 </p>
               ) : (
-                <div className="space-y-2.5">
+                <div className="space-y-3">
                   {rooms.map((r) => (
-                    <div key={r.id} className="flex items-center gap-3 bg-gray-50 rounded-xl px-4 py-3 border border-gray-100">
+                    <div
+                      key={r.id}
+                      className="flex items-center gap-3 rounded-xl border-2 border-[var(--ink)] bg-white px-4 py-3 shadow-[3px_3px_0_var(--ink)]"
+                    >
                       <div className="flex-1">
-                        <p className="text-sm font-bold text-gray-700">
+                        <p className="text-sm font-extrabold text-gray-800">
                           房主房间 <span className="font-mono text-gray-400 text-xs">{r.id.slice(0, 8)}</span>
                         </p>
-                        <p className="text-xs text-gray-400">
+                        <p className="text-xs text-gray-500 font-bold">
                           {r.player_count}/{r.max_players} 人
                         </p>
                       </div>
                       {game.supportsRoomJoin && r.player_count < r.max_players ? (
-                        <button onClick={() => handleJoin(r)} className="btn-primary px-4 py-1.5 rounded-lg text-white text-xs font-bold">
+                        <button onClick={() => handleJoin(r)} className="btn-primary px-4 py-1.5 rounded-lg text-xs">
                           加入
                         </button>
                       ) : (
-                        <span className="text-gray-400 text-xs">{r.player_count >= r.max_players ? '已满员' : '观战中'}</span>
+                        <span className="tag">{r.player_count >= r.max_players ? '已满员' : '进行中'}</span>
                       )}
                     </div>
                   ))}
@@ -184,19 +188,22 @@ export default function GameDetail() {
             </div>
 
             {/* 排行榜 */}
-            <div className="glass-card rounded-2xl p-6">
-              <h2 className="font-bold text-gray-800 mb-3 flex items-center gap-2">
+            <div className="glass-card rounded-3xl p-6">
+              <h2 className="font-extrabold mb-4 flex items-center gap-2">
                 <div className="section-line" /> 🏆 排行榜
               </h2>
               {leaders.length === 0 ? (
-                <p className="text-gray-400 text-sm">暂无成绩记录 —— 第一个上榜的就是你。</p>
+                <p className="text-gray-500 text-sm font-medium">暂无成绩记录 —— 第一个上榜的就是你。</p>
               ) : (
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   {leaders.map((e, i) => (
-                    <div key={i} className="flex items-center gap-3 text-sm bg-gray-50 rounded-lg px-4 py-2 border border-gray-100">
+                    <div
+                      key={i}
+                      className="flex items-center gap-3 text-sm border-2 border-[var(--ink)] rounded-xl px-4 py-2 bg-white shadow-[2px_2px_0_var(--ink)]"
+                    >
                       <span className="w-7 text-center">{MEDALS[i] ?? `${i + 1}.`}</span>
-                      <span className="flex-1 text-gray-600">{e.player}</span>
-                      <span className="text-primary-600 font-bold font-mono">{e.score}</span>
+                      <span className="flex-1 font-bold text-gray-700">{e.player}</span>
+                      <span className="text-[var(--brand)] font-extrabold font-mono">{e.score}</span>
                     </div>
                   ))}
                 </div>
@@ -205,21 +212,21 @@ export default function GameDetail() {
           </div>
 
           {/* 启动卡片 */}
-          <aside className="w-72 flex-shrink-0 glass-card rounded-2xl p-6 sticky top-24">
-            <p className="text-xs text-gray-400 mb-2">准备就绪？</p>
-            <button onClick={handleStart} className="btn-primary w-full py-4 rounded-2xl text-white text-lg font-extrabold">
+          <aside className="w-72 flex-shrink-0 glass-card rounded-3xl p-6 lg:sticky lg:top-24">
+            <p className="text-xs font-extrabold text-gray-400 tracking-widest mb-3">准备就绪？</p>
+            <button onClick={handleStart} className="btn-primary w-full py-4 rounded-2xl text-lg">
               {game.kind === 'external' ? '🚀 启动游戏' : '▶ 开始游戏'}
             </button>
             {game.kind === 'external' && (
-              <p className="text-xs text-gray-400 mt-3 leading-relaxed">
-                外接游戏运行在 <span className="font-mono">{new URL(game.url ?? '').host}</span>。
+              <p className="text-xs text-gray-500 mt-3 leading-relaxed font-medium">
+                外接游戏运行在 <span className="font-mono font-bold">{new URL(game.url ?? '').host}</span>。
                 需先启动游戏本体（开发：npm run dev；生产：docker），否则会看到连接提示。
               </p>
             )}
-            <p className="text-xs text-gray-400 mt-3 leading-relaxed">
+            <p className="text-xs text-gray-400 mt-3 leading-relaxed font-medium">
               登录后玩家名自动使用账号名，成绩计入排行榜。
             </p>
-            <Link to="/" className="block text-center text-xs text-gray-400 hover:text-primary-600 mt-4">
+            <Link to="/" className="block text-center text-xs font-bold text-gray-400 hover:text-gray-700 mt-5">
               ← 返回游戏列表
             </Link>
           </aside>
