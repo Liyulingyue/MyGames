@@ -19,6 +19,7 @@ const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
   approved: { label: '✅ 已上架', cls: 'bg-[#bbf7d0] text-[#14532d]' },
   pending: { label: '⏳ 待审核', cls: 'bg-[#fef3c7] text-[#92400e]' },
   rejected: { label: '❌ 已驳回', cls: 'bg-[#fecaca] text-[#7f1d1d]' },
+  offline: { label: '⛔ 已下架', cls: 'bg-[#e5e7eb] text-[#374151]' },
 }
 
 export default function UserCenter() {

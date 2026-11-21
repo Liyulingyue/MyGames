@@ -197,9 +197,16 @@ pub fn list_for_review(db: &Db) -> Vec<ReviewEntry> {
 }
 
 /// 审核动作：通过 / 驳回
-pub fn review(db: &Db, game_id: &str, approve: bool, note: &str, reviewer: i64) -> Result<(), String> {
+pub fn review(db: &Db, game_id: &str, action: &str, note: &str, reviewer: i64) -> Result<(), String> {
     let conn = db.0.lock().unwrap();
-    let status = if approve { "approved" } else { "rejected" };
+    // 状态机：pending(待审) / approved(上架) / rejected(驳回) / offline(下架)
+    let status = match action {
+        "approve" => "approved",
+        "reject" => "rejected",
+        "offline" => "offline",
+        "restore" => "approved",
+        other => return Err(format!("未知审核动作: {}", other)),
+    };
     let n = conn
         .execute(
             "UPDATE games SET status = ?1, review_note = ?2, reviewed_by = ?3, reviewed_at = ?4 WHERE id = ?5",
@@ -387,8 +394,9 @@ pub async fn submit_handler(
                 _ => {}
             }
             let url_changed = *existing_url != url;
-            if url_changed && *existing_status == "approved" {
-                // URL 锁定：过审游戏换地址 = 重审
+            if url_changed && (*existing_status == "approved" || *existing_status == "offline") {
+                // URL 锁定：过审/已下架的游戏换地址 = 重审（下架是管理决定，
+                // 作者改地址不等于自我复活，须重新走审核）
                 "pending".to_string()
             } else {
                 existing_status.clone()
@@ -479,8 +487,12 @@ pub async fn my_games_handler(
 /// POST /api/admin/games/:id/review：审核（通过 / 驳回）
 #[derive(Debug, Deserialize)]
 pub struct ReviewPayload {
+    /// 兼容旧调用：true=通过 / false=驳回
     #[serde(default)]
     pub approve: bool,
+    /// 明确动作：approve / reject / offline(下架) / restore(重新上架)
+    #[serde(default)]
+    pub action: Option<String>,
     #[serde(default)]
     pub note: String,
 }
@@ -495,16 +507,20 @@ pub async fn review_handler(
     let Some((reviewer, _)) = crate::auth::require_admin(&state.db, &headers) else {
         return J(serde_json::json!({ "ok": false, "error": "需要管理员权限" }));
     };
-    match review(
-        &state.db,
-        &game_id,
-        payload.approve,
-        payload.note.trim(),
-        reviewer,
-    ) {
+    let action = payload
+        .action
+        .clone()
+        .unwrap_or_else(|| if payload.approve { "approve".to_string() } else { "reject".to_string() });
+    match review(&state.db, &game_id, &action, payload.note.trim(), reviewer) {
         Ok(()) => J(serde_json::json!({
             "ok": true,
-            "status": if payload.approve { "approved" } else { "rejected" }
+            "action": action,
+            "status": match action.as_str() {
+                "approve" | "restore" => "approved",
+                "reject" => "rejected",
+                "offline" => "offline",
+                _ => "unknown",
+            }
         })),
         Err(e) => J(serde_json::json!({ "ok": false, "error": e })),
     }

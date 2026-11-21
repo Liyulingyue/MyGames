@@ -12,7 +12,10 @@ const STATUS_META: Record<string, { label: string; cls: string }> = {
   pending: { label: '⏳ 待审核', cls: 'bg-[var(--brand-2)] text-white' },
   approved: { label: '✅ 已上架', cls: 'bg-[#bbf7d0] text-[#14532d]' },
   rejected: { label: '❌ 已驳回', cls: 'bg-[#fecaca] text-[#7f1d1d]' },
+  offline: { label: '⛔ 已下架', cls: 'bg-[#e5e7eb] text-[#374151]' },
 }
+
+type ReviewAction = 'approve' | 'reject' | 'offline' | 'restore'
 
 export default function AdminReview() {
   const user = useAuthStore((s) => s.user)
@@ -49,12 +52,12 @@ export default function AdminReview() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token])
 
-  const review = async (id: string, approve: boolean) => {
+  const review = async (id: string, action: ReviewAction) => {
     if (!token) return
     await fetch(`/api/admin/games/${id}/review`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ approve, note: note[id] ?? '' }),
+      body: JSON.stringify({ action, note: note[id] ?? '' }),
     })
     load()
   }
@@ -155,11 +158,11 @@ export default function AdminReview() {
                     placeholder="驳回原因（可选，通过时忽略）"
                     className="input-field flex-1 min-w-48 px-3.5 py-2 text-sm"
                   />
-                  <button onClick={() => review(g.id, true)} className="btn-primary px-5 py-2 text-sm">
+                  <button onClick={() => review(g.id, 'approve')} className="btn-primary px-5 py-2 text-sm">
                     通过上架
                   </button>
                   <button
-                    onClick={() => review(g.id, false)}
+                    onClick={() => review(g.id, 'reject')}
                     className="px-5 py-2 rounded-xl font-bold text-sm bg-[#fecaca] text-[#7f1d1d] border-2 border-[var(--ink)] shadow-[3px_3px_0_var(--ink)] hover:translate-x-[-1px] hover:translate-y-[-1px] transition-all"
                   >
                     驳回
@@ -170,15 +173,15 @@ export default function AdminReview() {
           </div>
         )}
 
-        {/* 已处理记录 */}
+        {/* 已处理记录（可下架 / 重新上架） */}
         {decided.length > 0 && (
           <section className="mt-12">
             <h2 className="text-lg font-extrabold mb-4 flex items-center gap-2">
-              <div className="section-line" /> 已处理（{decided.length}）
+              <div className="section-line" /> 已上架 / 已处理（{decided.length}）
             </h2>
             <div className="space-y-3">
               {decided.map((g) => (
-                <div key={g.id} className="glass-card rounded-2xl px-5 py-3.5 flex items-center gap-3">
+                <div key={g.id} className="glass-card rounded-2xl px-5 py-3.5 flex items-center gap-3 flex-wrap">
                   <div
                     className="w-10 h-10 rounded-lg border-2 border-[var(--ink)] flex items-center justify-center text-xl flex-shrink-0"
                     style={artStyle(g)}
@@ -195,6 +198,31 @@ export default function AdminReview() {
                   >
                     {STATUS_META[g.status ?? 'approved'].label}
                   </span>
+                  {g.status === 'approved' && (
+                    <button
+                      onClick={() => review(g.id, 'offline')}
+                      title="下架：不再出现在游戏墙与大厅"
+                      className="px-3 py-1.5 rounded-lg text-xs font-extrabold bg-[#e5e7eb] text-[#374151] border-2 border-[var(--ink)] hover:bg-[#fecaca] hover:text-[#7f1d1d] transition-all"
+                    >
+                      ⛔ 下架
+                    </button>
+                  )}
+                  {g.status === 'offline' && (
+                    <button
+                      onClick={() => review(g.id, 'restore')}
+                      className="px-3 py-1.5 rounded-lg text-xs font-extrabold bg-[#bbf7d0] text-[#14532d] border-2 border-[var(--ink)] hover:translate-y-[-1px] transition-all"
+                    >
+                      ↩ 重新上架
+                    </button>
+                  )}
+                  {g.status === 'rejected' && (
+                    <button
+                      onClick={() => review(g.id, 'approve')}
+                      className="px-3 py-1.5 rounded-lg text-xs font-extrabold bg-[#bbf7d0] text-[#14532d] border-2 border-[var(--ink)] hover:translate-y-[-1px] transition-all"
+                    >
+                      ↩ 恢复上架
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
