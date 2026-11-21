@@ -3,116 +3,51 @@ import { Header, Layout, Camera, GameStartPanel } from '../../components'
 import { startGameLoop } from '../../utils/gameLoop'
 import { sfx } from '../../utils/sfx'
 
-const GAME_W = 400
-const GAME_H = 600
-const CAR_W = 40
-const CAR_H = 70
-const ROAD_LEFT = 50
-const ROAD_RIGHT = 350
-const LANE_WIDTH = 60
-const PLAYER_Y = GAME_H - 110
-const STEP_MS = 1000 / 60
+/**
+ * Pose Cars 3D —— Three.js 第一人称飙车（懒加载 three，不拖主包）。
+ * 世界沿 +z 向镜头滚动（无限路段循环），玩家车静止在 z=0，
+ * 迎面车从 z=-170 逼近；体感/键盘转向、镜头随转向侧倾。
+ * 推理在 Worker（useMediaPipePose），主循环固定步长（startGameLoop）——丝滑三件套齐了。
+ */
 
-// Neo-Brutalism 暖色赛道配色（与大厅奶油纸/暖炭一致，拒绝饱和天蓝+草绿）
+// —— 赛道几何（单位≈米）——
+const ROAD_W = 12 // 5 车道 × 2.4
+const LANE_CENTERS = [-4.8, -2.4, 0, 2.4, 4.8]
+const SEG_L = 10 // 路段长度
+const SEG_N = 42 // 路段数（循环 420 米）
+const PLAYER_HALF_X = 4.7
+const ENEMY_SPAWN_Z = -170
+const ENEMY_RECYCLE_Z = 16
+
+// —— Neo-Brutalism 暖色 ——
 const C = {
-  ground: '#efe7d6',
-  road: '#45403a',
-  curbRed: '#c94f4f',
-  curbCream: '#faf7f0',
-  dash: '#d9d0bd',
-  ink: '#3a352c',
-  glass: '#b9d6d2',
-  player: '#e8a33d',
+  fog: 0xefe7d6,
+  ground: 0xe9e0cc,
+  road: 0x45403a,
+  curbRed: 0xc94f4f,
+  curbCream: 0xfaf7f0,
+  dash: 0xd9d0bd,
+  ink: 0x3a352c,
+  player: 0xe8a33d,
+  cabin: 0xc98a2e,
+  glass: 0xb9d6d2,
+  trunk: 0x8a6a4f,
+  tree: 0x7d9b6a,
 }
-const ENEMY_COLORS = ['#c94f4f', '#5b54d6', '#4e9d8c', '#8a7aa8']
+const ENEMY_COLORS = [0xc94f4f, 0x5b54d6, 0x4e9d8c, 0x8a7aa8]
 
-interface Enemy {
-  x: number
-  y: number
-  py: number
+interface EnemySlot {
+  group: import('three').Group
+  active: boolean
   speed: number
-  color: string
-}
-interface Tree {
-  side: 'L' | 'R'
-  x: number
-  y: number
-  r: number
-}
-
-/** 俯视小车：车身圆角 + 驾驶舱 + 挡风玻璃 + 车灯，墨线描边 */
-function drawCar(ctx: CanvasRenderingContext2D, x: number, y: number, body: string, tilt = 0, facingUp = true) {
-  ctx.save()
-  ctx.translate(x, y)
-  ctx.rotate(tilt)
-  if (!facingUp) ctx.rotate(Math.PI)
-
-  // 车轮（露在车身外的四只墨色轮）
-  ctx.fillStyle = C.ink
-  ctx.fillRect(-CAR_W / 2 - 2, -CAR_H / 2 + 9, 7, 15)
-  ctx.fillRect(CAR_W / 2 - 5, -CAR_H / 2 + 9, 7, 15)
-  ctx.fillRect(-CAR_W / 2 - 2, CAR_H / 2 - 24, 7, 15)
-  ctx.fillRect(CAR_W / 2 - 5, CAR_H / 2 - 24, 7, 15)
-
-  // 车身
-  ctx.beginPath()
-  ctx.roundRect(-CAR_W / 2, -CAR_H / 2, CAR_W, CAR_H, 9)
-  ctx.fillStyle = body
-  ctx.fill()
-  ctx.lineWidth = 2.5
-  ctx.strokeStyle = C.ink
-  ctx.stroke()
-
-  // 挡风玻璃 / 后窗
-  ctx.fillStyle = C.glass
-  ctx.beginPath()
-  ctx.roundRect(-13, -26, 26, 11, 3)
-  ctx.fill()
-  ctx.beginPath()
-  ctx.roundRect(-13, 17, 26, 9, 3)
-  ctx.fill()
-
-  // 驾驶舱
-  ctx.fillStyle = 'rgba(58, 53, 44, 0.28)'
-  ctx.beginPath()
-  ctx.roundRect(-13, -13, 26, 28, 5)
-  ctx.fill()
-
-  // 车灯（车头两颗奶白 + 车尾两颗红）
-  ctx.fillStyle = '#fff3c4'
-  ctx.fillRect(-15, -CAR_H / 2 + 1, 8, 5)
-  ctx.fillRect(7, -CAR_H / 2 + 1, 8, 5)
-  ctx.fillStyle = '#e05252'
-  ctx.fillRect(-15, CAR_H / 2 - 6, 8, 5)
-  ctx.fillRect(7, CAR_H / 2 - 6, 8, 5)
-
-  ctx.restore()
-}
-
-/** 路旁行道树：墨线描边树冠 + 树干 */
-function drawTree(ctx: CanvasRenderingContext2D, t: Tree) {
-  ctx.fillStyle = '#8a6a4f'
-  ctx.fillRect(t.x - 2.5, t.y, 5, t.r * 0.7)
-  ctx.beginPath()
-  ctx.arc(t.x, t.y, t.r, 0, Math.PI * 2)
-  ctx.fillStyle = '#7d9b6a'
-  ctx.fill()
-  ctx.lineWidth = 2
-  ctx.strokeStyle = C.ink
-  ctx.stroke()
-}
-
-function randomTreeX(side: 'L' | 'R'): number {
-  return side === 'L' ? 12 + Math.random() * 24 : GAME_W - 36 + Math.random() * 24
 }
 
 export default function PoseCars() {
-  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const mountRef = useRef<HTMLDivElement>(null)
 
   const [score, setScore] = useState('0:00')
   const [gameStarted, setGameStarted] = useState(false)
   const [gameOver, setGameOver] = useState(false)
-  const [displayMode] = useState<'original' | 'drawing' | 'overlay'>('overlay')
   const [mirrored] = useState(true)
   const [difficulty, setDifficulty] = useState<'casual' | 'standard'>('casual')
   const difficultyRef = useRef<'casual' | 'standard'>('casual')
@@ -122,60 +57,228 @@ export default function PoseCars() {
     difficultyRef.current = difficulty
   }, [difficulty])
 
-  const playerXRef = useRef(GAME_W / 2)
-  const prevPlayerXRef = useRef(GAME_W / 2)
+  // —— 游戏状态（全部 refs，供固定步长 update 读写）——
+  const playerXRef = useRef(0)
   const steerRef = useRef(0)
   const steerTargetRef = useRef(0)
-  const enemiesRef = useRef<Enemy[]>([])
-  const treesRef = useRef<Tree[]>([])
-  const scrollRef = useRef(0)
   const elapsedMsRef = useRef(0)
   const spawnAccRef = useRef(0)
   const timeLabelRef = useRef('0:00')
   const gameStartedRef = useRef(false)
   const gameOverRef = useRef(false)
 
-  // 初始行道树：两侧各 6 棵，错落分布
-  if (treesRef.current.length === 0) {
-    for (let i = 0; i < 6; i++) {
-      const r = 9 + Math.random() * 8
-      treesRef.current.push(
-        { side: 'L', x: randomTreeX('L'), y: 30 + i * 110 + Math.random() * 40, r },
-        { side: 'R', x: randomTreeX('R'), y: 90 + i * 110 + Math.random() * 40, r }
-      )
-    }
-  }
+  // —— Three.js refs（动态 import 后填充）——
+  const rendererRef = useRef<import('three').WebGLRenderer | null>(null)
+  const cameraRef = useRef<import('three').PerspectiveCamera | null>(null)
+  const sceneRef = useRef<import('three').Scene | null>(null)
+  const segmentsRef = useRef<import('three').Group[]>([])
+  const enemiesRef = useRef<EnemySlot[]>([])
+  const playerRef = useRef<import('three').Group | null>(null)
 
-  const resetGame = useCallback(() => {
-    playerXRef.current = GAME_W / 2
-    prevPlayerXRef.current = GAME_W / 2
-    steerRef.current = 0
-    steerTargetRef.current = 0
-    enemiesRef.current = []
-    elapsedMsRef.current = 0
-    spawnAccRef.current = 0
-    timeLabelRef.current = '0:00'
-    gameStartedRef.current = false
-    gameOverRef.current = false
-    setScore('0:00')
-    setGameOver(false)
-    setGameStarted(false)
+  // ================= 3D 场景构建（three 懒加载）=================
+  useEffect(() => {
+    let cancelled = false
+    let cleanup: (() => void) | null = null
+
+    ;(async () => {
+      const THREE = await import('three')
+      if (cancelled || !mountRef.current) return
+      const mount = mountRef.current
+
+      const scene = new THREE.Scene()
+      scene.background = new THREE.Color(C.fog)
+      scene.fog = new THREE.Fog(C.fog, 50, 240)
+
+      const camera = new THREE.PerspectiveCamera(62, 16 / 9, 0.1, 500)
+      camera.position.set(0, 2.8, 7.5)
+      camera.lookAt(0, 0.9, -12)
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true })
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+      renderer.setSize(mount.clientWidth || 800, mount.clientHeight || 600)
+      mount.appendChild(renderer.domElement)
+
+      scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7a5f, 1.1))
+      const sun = new THREE.DirectionalLight(0xffffff, 1.5)
+      sun.position.set(6, 12, 4)
+      scene.add(sun)
+
+      const lam = (color: number) => new THREE.MeshLambertMaterial({ color })
+      const bas = (color: number) => new THREE.MeshBasicMaterial({ color })
+      const addBox = (
+        parent: import('three').Object3D,
+        w: number, h: number, d: number,
+        x: number, y: number, z: number,
+        color: number, material: 'lam' | 'bas' = 'lam',
+        outline = false
+      ) => {
+        const geo = new THREE.BoxGeometry(w, h, d)
+        const mesh = new THREE.Mesh(geo, material === 'lam' ? lam(color) : bas(color))
+        mesh.position.set(x, y, z)
+        parent.add(mesh)
+        if (outline) {
+          mesh.add(new THREE.LineSegments(
+            new THREE.EdgesGeometry(geo),
+            new THREE.LineBasicMaterial({ color: C.ink })
+          ))
+        }
+        return mesh
+      }
+
+      // 地面（奶油色大平面，远处被雾融进背景）
+      const groundGeo = new THREE.PlaneGeometry(400, 700)
+      const ground = new THREE.Mesh(groundGeo, lam(C.ground))
+      ground.rotation.x = -Math.PI / 2
+      ground.position.set(0, -0.04, -200)
+      scene.add(ground)
+
+      // 无限路段：沥青 + 车道虚线 + 红白路缘石 + 行道树，随世界滚动循环
+      const trunkGeo = new THREE.CylinderGeometry(0.16, 0.24, 1.2, 6)
+      const canopyGeo = new THREE.IcosahedronGeometry(1.15, 0)
+      const dashGeo = new THREE.BoxGeometry(0.14, 0.02, 5)
+      const asphaltGeo = new THREE.BoxGeometry(ROAD_W, 0.12, SEG_L)
+      const curbGeo = new THREE.BoxGeometry(0.5, 0.16, SEG_L)
+      const segments: import('three').Group[] = []
+      for (let i = 0; i < SEG_N; i++) {
+        const seg = new THREE.Group()
+        seg.position.z = 20 - i * SEG_L
+
+        const asphalt = new THREE.Mesh(asphaltGeo, lam(C.road))
+        asphalt.position.y = -0.06
+        seg.add(asphalt)
+
+        // 4 条内部车道虚线
+        for (const x of [-3.6, -1.2, 1.2, 3.6]) {
+          const dash = new THREE.Mesh(dashGeo, lam(C.dash))
+          dash.position.set(x, 0.02, 0)
+          seg.add(dash)
+        }
+
+        // 红白路缘石（按路段索引交替）
+        const curbColor = i % 2 === 0 ? C.curbRed : C.curbCream
+        for (const x of [-6.25, 6.25]) {
+          const curb = new THREE.Mesh(curbGeo, lam(curbColor))
+          curb.position.set(x, 0, 0)
+          seg.add(curb)
+        }
+
+        // 行道树（冠 + 干，墨线感由 flatShading 呈现）
+        for (const side of [-1, 1]) {
+          const tx = side * (9 + Math.random() * 6)
+          const tz = (Math.random() - 0.5) * 8
+          const tree = new THREE.Group()
+          const trunk = new THREE.Mesh(trunkGeo, lam(C.trunk))
+          trunk.position.y = 0.6
+          const canopy = new THREE.Mesh(canopyGeo, new THREE.MeshLambertMaterial({ color: C.tree, flatShading: true }))
+          canopy.position.y = 2.0
+          tree.add(trunk, canopy)
+          tree.position.set(tx, 0, tz)
+          seg.add(tree)
+        }
+
+        scene.add(seg)
+        segments.push(seg)
+      }
+
+      // 车辆构建：facing=+1 车头朝 +z（迎面车），-1 车头朝 -z（玩家）
+      const buildCar = (bodyColor: number, facing: number) => {
+        const g = new THREE.Group()
+        addBox(g, 2.2, 0.55, 4.4, 0, 0.5, 0, bodyColor, 'lam', true) // 车身
+        addBox(g, 1.7, 0.5, 2.0, 0, 0.98, facing * -0.15, C.cabin) // 驾驶舱
+        addBox(g, 1.5, 0.42, 0.25, 0, 0.98, facing * 0.95, C.glass, 'bas') // 挡风玻璃
+        for (const sx of [-1, 1]) {
+          for (const sz of [-1, 1]) {
+            addBox(g, 0.45, 0.55, 1.0, sx * 1.05, 0.28, sz * 1.5, C.ink) // 车轮
+          }
+        }
+        for (const sx of [-1, 1]) {
+          addBox(g, 0.42, 0.16, 0.12, sx * 0.7, 0.52, facing * 2.21, 0xfff3c4, 'bas') // 车头灯
+          addBox(g, 0.42, 0.16, 0.12, sx * 0.7, 0.52, -facing * 2.21, 0xe05252, 'bas') // 尾灯
+        }
+        return g
+      }
+
+      const player = buildCar(C.player, -1)
+      scene.add(player)
+
+      // 迎面车对象池
+      const enemies: EnemySlot[] = []
+      for (let i = 0; i < 7; i++) {
+        const g = buildCar(ENEMY_COLORS[i % ENEMY_COLORS.length], 1)
+        g.visible = false
+        scene.add(g)
+        enemies.push({ group: g, active: false, speed: 0 })
+      }
+
+      rendererRef.current = renderer
+      cameraRef.current = camera
+      sceneRef.current = scene
+      segmentsRef.current = segments
+      enemiesRef.current = enemies
+      playerRef.current = player
+
+      const onResize = () => {
+        const w = mount.clientWidth
+        const h = mount.clientHeight
+        if (!w || !h) return
+        renderer.setSize(w, h)
+        camera.aspect = w / h
+        camera.updateProjectionMatrix()
+      }
+      window.addEventListener('resize', onResize)
+      onResize()
+
+      cleanup = () => {
+        window.removeEventListener('resize', onResize)
+        scene.traverse((obj) => {
+          const mesh = obj as import('three').Mesh
+          if (mesh.geometry) mesh.geometry.dispose()
+          const m = mesh.material as import('three').Material | import('three').Material[] | undefined
+          if (Array.isArray(m)) m.forEach((mm) => mm.dispose())
+          else m?.dispose()
+        })
+        renderer.dispose()
+        if (renderer.domElement.parentElement === mount) mount.removeChild(renderer.domElement)
+      }
+    })()
+
+    return () => {
+      cancelled = true
+      cleanup?.()
+      rendererRef.current = null
+      sceneRef.current = null
+    }
   }, [])
 
+  // ================= 游戏状态机 =================
   const startGame = useCallback(() => {
-    playerXRef.current = GAME_W / 2
-    prevPlayerXRef.current = GAME_W / 2
+    playerXRef.current = 0
     steerRef.current = 0
     steerTargetRef.current = 0
-    enemiesRef.current = []
     elapsedMsRef.current = 0
-    spawnAccRef.current = 400
+    spawnAccRef.current = 500
     timeLabelRef.current = '0:00'
     gameStartedRef.current = true
     gameOverRef.current = false
+    for (const e of enemiesRef.current) {
+      e.active = false
+      e.group.visible = false
+    }
     setScore('0:00')
     setGameOver(false)
     setGameStarted(true)
+  }, [])
+
+  const resetGame = useCallback(() => {
+    gameStartedRef.current = false
+    gameOverRef.current = false
+    for (const e of enemiesRef.current) {
+      e.active = false
+      e.group.visible = false
+    }
+    setScore('0:00')
+    setGameOver(false)
+    setGameStarted(false)
   }, [])
 
   const handlePoseResult = useCallback((hasPerson: boolean, landmarks: any[] | null) => {
@@ -189,7 +292,6 @@ export default function PoseCars() {
       steerTargetRef.current = 0
       return
     }
-
     const dx = rightWrist.x - leftWrist.x
     const dy = rightWrist.y - leftWrist.y
     const distance = Math.sqrt(dx * dx + dy * dy)
@@ -200,20 +302,27 @@ export default function PoseCars() {
       steerTargetRef.current = 0
       return
     }
-
-    // 双手连线相对水平的角度 = 方向盘转角
     const angle = Math.atan2(dy, dx) - Math.PI / 2
     steerTargetRef.current = Math.max(-0.35, Math.min(0.35, angle))
     if (!gameStartedRef.current && !gameOverRef.current && Math.abs(angle) > 0.2) startGame()
   }, [startGame])
 
-  // ---------- 固定步长模拟 ----------
-  const update = useCallback(() => {
-    if (!gameStartedRef.current || gameOverRef.current) return
+  // ================= 固定步长模拟 =================
+  const update = useCallback((dt: number) => {
+    const scene = sceneRef.current
+    if (!scene) return
     const casual = difficultyRef.current === 'casual'
-    const scroll = casual ? 3.5 : 5
+    const scroll = casual ? 36 : 55
 
-    elapsedMsRef.current += STEP_MS
+    // 世界永远在滚动（开始面板背后也是活的）
+    for (const seg of segmentsRef.current) {
+      seg.position.z += (gameStartedRef.current && !gameOverRef.current ? scroll : scroll * 0.35) * dt
+      if (seg.position.z > 25) seg.position.z -= SEG_N * SEG_L
+    }
+
+    if (!gameStartedRef.current || gameOverRef.current) return
+
+    elapsedMsRef.current += dt * 1000
     const secs = Math.floor(elapsedMsRef.current / 1000)
     const label = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`
     if (label !== timeLabelRef.current) {
@@ -221,55 +330,41 @@ export default function PoseCars() {
       setScore(label)
     }
 
-    // 转向平滑趋近 + 横移（注意 prev 记录顺序，供插值）
-    steerRef.current += (steerTargetRef.current - steerRef.current) * 0.22
-    prevPlayerXRef.current = playerXRef.current
-    const nextX = playerXRef.current + steerRef.current * 7
-    const minX = ROAD_LEFT + CAR_W / 2 + 6
-    const maxX = ROAD_RIGHT - CAR_W / 2 - 6
-    playerXRef.current = Math.max(minX, Math.min(maxX, nextX))
+    // 转向平滑 + 横移
+    steerRef.current += (steerTargetRef.current - steerRef.current) * Math.min(1, 10 * dt)
+    playerXRef.current = Math.max(
+      -PLAYER_HALF_X,
+      Math.min(PLAYER_HALF_X, playerXRef.current + steerRef.current * 10 * dt)
+    )
 
-    // 路面滚动（车道虚线 / 路缘石 / 行道树共用）
-    scrollRef.current += scroll
-
-    // 行道树滚动 + 循环
-    for (const t of treesRef.current) {
-      t.y += scroll * 0.9
-      if (t.y - t.r > GAME_H) {
-        t.y = -30 - Math.random() * 60
-        t.x = randomTreeX(t.side)
-        t.r = 9 + Math.random() * 8
-      }
-    }
-
-    // 来车生成
-    spawnAccRef.current += STEP_MS
+    // 迎面车生成（对象池复用）
+    spawnAccRef.current += dt * 1000
     const gap = casual ? 1400 : 850
     if (spawnAccRef.current >= gap) {
       spawnAccRef.current = 0
-      const lane = Math.floor(Math.random() * 5)
-      const jitter = (Math.random() - 0.5) * 12
-      enemiesRef.current.push({
-        x: ROAD_LEFT + LANE_WIDTH / 2 + lane * LANE_WIDTH + jitter,
-        y: -CAR_H,
-        py: -CAR_H,
-        speed: casual ? 2.2 + Math.random() * 1.8 : 3.5 + Math.random() * 3,
-        color: ENEMY_COLORS[Math.floor(Math.random() * ENEMY_COLORS.length)],
-      })
+      const slot = enemiesRef.current.find((e) => !e.active)
+      if (slot) {
+        slot.active = true
+        slot.speed = casual ? 10 + Math.random() * 8 : 18 + Math.random() * 14
+        const lane = LANE_CENTERS[Math.floor(Math.random() * LANE_CENTERS.length)]
+        slot.group.position.set(lane + (Math.random() - 0.5) * 1.0, 0, ENEMY_SPAWN_Z)
+        slot.group.visible = true
+      }
     }
 
-    // 来车下行（路面滚动 + 自身速度 = 迎面车感）
+    // 迎面车推进 + 碰撞 + 回收
     for (const e of enemiesRef.current) {
-      e.py = e.y
-      e.y += scroll + e.speed
-    }
-    enemiesRef.current = enemiesRef.current.filter((e) => e.y < GAME_H + CAR_H)
-
-    // 碰撞（略宽容的 AABB）
-    for (const e of enemiesRef.current) {
+      if (!e.active) continue
+      const g = e.group
+      g.position.z += (scroll + e.speed) * dt
+      if (g.position.z > ENEMY_RECYCLE_Z) {
+        e.active = false
+        g.visible = false
+        continue
+      }
       if (
-        Math.abs(playerXRef.current - e.x) < CAR_W * 0.72 &&
-        Math.abs(PLAYER_Y - e.y) < CAR_H * 0.72
+        Math.abs(g.position.x - playerXRef.current) < 1.9 &&
+        Math.abs(g.position.z) < 3.3
       ) {
         gameOverRef.current = true
         setGameOver(true)
@@ -279,62 +374,31 @@ export default function PoseCars() {
     }
   }, [])
 
-  // ---------- 渲染（alpha = 步内插值系数） ----------
-  const render = useCallback((alpha: number) => {
-    const canvas = canvasRef.current
-    if (!canvas) return
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
+  // ================= 渲染（镜头跟随 + 转向侧倾）=================
+  const render = useCallback(() => {
+    const renderer = rendererRef.current
+    const camera = cameraRef.current
+    const player = playerRef.current
+    if (!renderer || !camera || !player) return
 
-    // 路肩草地
-    ctx.fillStyle = C.ground
-    ctx.fillRect(0, 0, GAME_W, GAME_H)
+    const px = playerXRef.current
+    const steer = steerRef.current
+    player.position.x = px
+    player.rotation.z = -steer * 0.28 // 车身侧倾
+    player.rotation.y = -steer * 0.15 // 车头微偏
 
-    // 行道树（最底层）
-    for (const t of treesRef.current) drawTree(ctx, t)
+    camera.position.set(px * 0.45, 2.8, 7.5)
+    camera.lookAt(px * 0.75, 0.9, -12)
+    camera.rotateZ(-steer * 0.1) // 镜头侧倾
 
-    // 沥青路面
-    ctx.fillStyle = C.road
-    ctx.fillRect(ROAD_LEFT, 0, ROAD_RIGHT - ROAD_LEFT, GAME_H)
-
-    // 红白路缘石（48px 一周期，随路面滚动）
-    const curbOff = scrollRef.current % 48
-    for (let i = -2; i <= GAME_H / 24 + 1; i++) {
-      ctx.fillStyle = i % 2 === 0 ? C.curbRed : C.curbCream
-      ctx.fillRect(ROAD_LEFT - 10, i * 24 + curbOff, 10, 24)
-      ctx.fillRect(ROAD_RIGHT, i * 24 + curbOff, 10, 24)
-    }
-
-    // 车道虚线（动画滚动 —— 修复旧版 moveTo 二连导致的"永远画不出线"bug）
-    ctx.strokeStyle = C.dash
-    ctx.lineWidth = 4
-    ctx.setLineDash([26, 24])
-    ctx.lineDashOffset = -(scrollRef.current % 50)
-    for (let lane = 1; lane < 5; lane++) {
-      const x = ROAD_LEFT + lane * LANE_WIDTH
-      ctx.beginPath()
-      ctx.moveTo(x, 0)
-      ctx.lineTo(x, GAME_H)
-      ctx.stroke()
-    }
-    ctx.setLineDash([])
-
-    // 来车（迎面，插值）
-    for (const e of enemiesRef.current) {
-      const ey = e.py + (e.y - e.py) * alpha
-      drawCar(ctx, e.x, ey, e.color, 0, false)
-    }
-
-    // 玩家车（横移插值 + 转向倾斜）
-    const px = prevPlayerXRef.current + (playerXRef.current - prevPlayerXRef.current) * alpha
-    drawCar(ctx, px, PLAYER_Y, C.player, steerRef.current * 0.45, true)
+    renderer.render(sceneRef.current!, camera)
   }, [])
 
-  // 固定步长主循环（乒乓同款架构）
+  // 固定步长主循环（乒乓同款）
   useEffect(() => {
     return startGameLoop({
-      getStepMs: () => STEP_MS,
-      update,
+      getStepMs: () => 1000 / 60,
+      update: () => update(1000 / 60 / 1000),
       render,
     })
   }, [update, render])
@@ -366,18 +430,11 @@ export default function PoseCars() {
 
   return (
     <Layout>
-      <Header title="🏎️ Pose Cars" showBack />
+      <Header title="🏎️ Pose Cars 3D" showBack />
 
       <main className="relative h-[calc(100vh-72px)] w-full overflow-hidden bg-[var(--paper)]">
-        {/* 赛道画布：奶油路肩 + 暖炭路面，画框式呈现 */}
-        <div className="absolute inset-0 flex items-center justify-center p-3">
-          <canvas
-            ref={canvasRef}
-            width={GAME_W}
-            height={GAME_H}
-            className="h-full w-auto max-w-full rounded-2xl border-2 border-[var(--ink)] shadow-[6px_6px_0_var(--ink)]"
-          />
-        </div>
+        {/* 3D 舞台：全屏通栏 */}
+        <div ref={mountRef} className="absolute inset-0" />
 
         {/* HUD：用时 */}
         <div className="absolute top-3 left-4 z-20 px-4 py-2 rounded-xl border-2 border-[var(--ink)] bg-white shadow-[3px_3px_0_var(--ink)]">
@@ -410,7 +467,7 @@ export default function PoseCars() {
             width={172}
             height={129}
             mirrored={mirrored}
-            displayMode={displayMode}
+            displayMode="overlay"
             onPoseResult={handlePoseResult}
             compact
           />
@@ -428,12 +485,12 @@ export default function PoseCars() {
         {!gameStarted && (
           <GameStartPanel
             icon="🏎️"
-            title="Pose Cars"
+            title="Pose Cars 3D"
             rules={[
               '双手举起当方向盘：倾斜手臂即转向',
               '← → / A D 按住转向，松开回正',
-              '躲避对面来车，坚持越久分越高',
-              '休闲模式来车更少更慢',
+              '第一人称飙车：躲避迎面车流，坚持越久分越高',
+              '休闲模式车流更稀更慢',
             ]}
             modes={[
               { key: 'pose', label: '📷 体感', desc: '摄像头捕捉双手角度', icon: '📷' },
@@ -445,7 +502,7 @@ export default function PoseCars() {
               value: difficulty,
               onChange: (d) => setDifficulty(d as 'casual' | 'standard'),
               options: [
-                { key: 'casual', label: '🌿 休闲', desc: '来车更少更慢' },
+                { key: 'casual', label: '🌿 休闲', desc: '车流更稀更慢' },
                 { key: 'standard', label: '⚡ 标准', desc: '原始生成频率与车速' },
               ],
             }}

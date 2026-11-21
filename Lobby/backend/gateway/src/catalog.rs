@@ -93,11 +93,11 @@ const BUILTIN: &[BuiltinGame] = &[
         instructions: "[\"站立在摄像头前\",\"左手向左转控制蛇向左转\",\"右手向右转控制蛇向右转\"]",
     },
     BuiltinGame {
-        id: "pose-cars", name: "Pose Cars",
-        description: "飙车躲避游戏，考验反应速度",
+        id: "pose-cars", name: "Pose Cars 3D",
+        description: "3D 第一人称飙车 - 体感方向盘转向，躲避迎面车流",
         icon: "🏎️", players: "1-2", c1: "#f87171", c2: "#ea580c", cats: "[\"体感\"]",
         kind: "internal", target: "/games/pose-cars", room_join: 0, counts: "[1]",
-        instructions: "[\"使用左右手控制左右移动\",\"躲避对面来车\",\"坚持越久分数越高\"]",
+        instructions: "[\"双手举起当方向盘，倾斜转向\",\"← → / A D 键盘同样可玩\",\"第一人称视角躲避迎面车流\",\"坚持越久分数越高\"]",
     },
 ];
 
