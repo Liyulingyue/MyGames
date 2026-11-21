@@ -120,7 +120,7 @@ export default function LobbyHub() {
               </div>
               <p className="text-lg font-extrabold text-gray-800">现在还没有房间</p>
               <p className="text-gray-500 text-sm mt-2 max-w-md mx-auto leading-relaxed font-medium">
-                从下面的游戏里「开新房间」，房间就会出现在这里；好友打开大厅即可看到并一键加入。
+                点右上角「➕ 创建房间」选一款游戏，房间就会出现在这里；好友打开大厅即可看到并一键加入。
               </p>
             </div>
           ) : (
@@ -165,43 +165,12 @@ export default function LobbyHub() {
           )}
         </section>
 
-        {/* 开新房间 */}
-        <section className="w-full mt-12">
-          <h2 className="text-lg font-extrabold mb-4 flex items-center gap-2">
-            <div className="section-line" /> 开新房间
-          </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-3 gap-6">
-            {multiplayerGames.map((game) => (
-              <div key={game.id} className="game-card rounded-3xl p-5 flex items-center gap-4">
-                <div
-                  className="w-14 h-14 rounded-xl border-2 border-[var(--ink)] flex items-center justify-center text-3xl flex-shrink-0 shadow-[3px_3px_0_var(--ink)]"
-                  style={artStyle(game)}
-                >
-                  {game.icon}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="font-extrabold text-gray-900 truncate">{game.name}</p>
-                  <p className="text-xs text-gray-500 mt-0.5 font-semibold">
-                    最多 {maxPlayersOf(game)} 人 · 你将成为房主（权威主机）
-                  </p>
-                </div>
-                <button
-                  onClick={() => navigate(`${launchPathOf(game, playerName)}&create=1&mp=1&max=${maxPlayersOf(game)}`)}
-                  className="btn-primary px-6 py-2.5 rounded-xl text-sm flex-shrink-0"
-                >
-                  开新房间
-                </button>
-              </div>
-            ))}
-          </div>
-        </section>
-
         {/* 联机指引 */}
         <section className="w-full mt-12 glass-card rounded-3xl px-8 py-7">
           <h2 className="text-lg font-extrabold mb-5">和朋友联机，三步就行</h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
             {[
-              { n: 1, t: '开新房间', d: '房主从上方选择游戏，点「开新房间」直接进入对局准备' },
+              { n: 1, t: '创建房间', d: '房主点「➕ 创建房间」选一款游戏，直接进入房间大厅' },
               { n: 2, t: '房间上墙', d: '房间立即出现在本页「当前房间」，所有人实时可见' },
               { n: 3, t: '好友加入', d: '好友点「加入」，输入经大厅中继给房主，即刻同场对战' },
             ].map((s) => (
