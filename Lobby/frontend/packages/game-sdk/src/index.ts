@@ -18,6 +18,7 @@ export type MessageType =
   | 'join_game'
   | 'join_room'
   | 'create_room'
+  | 'set_room_public'
   | 'leave_game'
   | 'match_found'
   | 'peer_joined'
@@ -47,6 +48,8 @@ export interface MatchFoundInfo {
   player_id: string
   players: RoomPlayer[]
   max_players: number
+  /** 房间可见性：false = 私密（不出现在房间列表，凭房间号加入） */
+  public?: boolean
 }
 
 export interface RoomStateInfo {
@@ -54,6 +57,8 @@ export interface RoomStateInfo {
   game_type: string
   players: RoomPlayer[]
   max_players: number
+  /** 房间可见性：false = 私密 */
+  public?: boolean
 }
 
 export interface ErrorInfo {
@@ -193,6 +198,11 @@ export class LobbyClient {
         ...(opts.maxPlayers != null ? { max_players: opts.maxPlayers } : {}),
       },
     })
+  }
+
+  /** 房主设置房间可见性（私密房间从房间列表隐藏，凭房间号仍可加入）。 */
+  setRoomPublic(isPublic: boolean): void {
+    this.send({ msg_type: 'set_room_public', payload: { public: isPublic } })
   }
 
   leaveGame(): void {

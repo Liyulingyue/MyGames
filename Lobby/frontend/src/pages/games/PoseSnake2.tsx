@@ -87,6 +87,7 @@ export default function PoseSnake3D() {
   const [mpRoom, setMpRoom] = useState<string | null>(null)
   const [mpCount, setMpCount] = useState(0)
   const [iAmHost, setIAmHost] = useState(false)
+  const [mpPublic, setMpPublic] = useState(true)
   const [lobbyPlayers, setLobbyPlayers] = useState<Array<{ id: string; name: string; ready: boolean }>>([])
   const [myReady, setMyReady] = useState(false)
   const readySetRef = useRef<Set<string>>(new Set())
@@ -449,7 +450,15 @@ export default function PoseSnake3D() {
     mp.onStatus((connected) => {
       if (!connected) setMpStatus((s) => (s === 'matched' ? 'error' : s))
     })
+    mp.onPublicChange((v) => setMpPublic(v))
   }, [])
+
+  // 房主切换房间可见性（私密 = 不上房间列表，凭房间号加入）
+  const togglePublic = useCallback(() => {
+    const next = !mpPublic
+    setMpPublic(next)
+    mpRef.current?.setPublic(next)
+  }, [mpPublic])
 
   // 卸载时断开联机会话
   useEffect(() => {
@@ -930,6 +939,8 @@ export default function PoseSnake3D() {
             onToggleReady={toggleReady}
             onStart={hostStart}
             subtitle="PoseSnake 3D"
+            isPublic={mpPublic}
+            onTogglePublic={iAmHost ? togglePublic : null}
           />
         </>
       )}

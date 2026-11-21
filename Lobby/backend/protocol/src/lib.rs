@@ -33,6 +33,7 @@ pub enum MessageType {
     JoinGame,
     JoinRoom,
     CreateRoom,
+    SetRoomPublic,
     LeaveGame,
     MatchFound,
     PeerJoined,
@@ -97,6 +98,13 @@ pub struct CreateRoomPayload {
     pub max_players: Option<usize>,
 }
 
+/// 客户端 → 服务端：房主设置房间可见性（仅房主生效）。
+/// public=false 时房间从 /api/rooms 隐藏，仅凭房间号加入。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SetRoomPublicPayload {
+    pub public: bool,
+}
+
 /// 服务端 → 客户端：进房成功（回给发起者本人）。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MatchFoundPayload {
@@ -104,6 +112,13 @@ pub struct MatchFoundPayload {
     pub player_id: String,
     pub players: Vec<RoomPlayerInfo>,
     pub max_players: usize,
+    /// 房间可见性：false = 私密房间（不出现在房间列表，凭房间号加入）
+    #[serde(default = "default_true")]
+    pub public: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -132,6 +147,9 @@ pub struct RoomStatePayload {
     pub game_type: String,
     pub players: Vec<RoomPlayerInfo>,
     pub max_players: usize,
+    /// 房间可见性：false = 私密房间
+    #[serde(default = "default_true")]
+    pub public: bool,
 }
 
 /// 服务端 → 客户端：错误。

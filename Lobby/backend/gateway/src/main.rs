@@ -1,18 +1,19 @@
 use axum::{
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
-        Query, State,
+        Path, Query, State,
     },
-    response::IntoResponse,
+    response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
+use axum::http::StatusCode;
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use protocol::{
     CreateRoomPayload, ErrorPayload, JoinGamePayload, JoinRoomPayload, MatchFoundPayload,
-    MessageType, PeerJoinedPayload, PeerLeftPayload, RoomPlayerInfo, RoomStatePayload, RoomSummary,
-    WSMessage,
+    MessageType, PeerJoinedPayload, PeerLeftPayload, RoomPlayerInfo, RoomStatePayload,
+    RoomSummary, SetRoomPublicPayload, WSMessage,
 };
 use std::{collections::HashMap, sync::Arc};
 use tokio::sync::{mpsc, RwLock};
@@ -74,6 +75,9 @@ struct Room {
     /// (player_id, player_name)，保持加入顺序。
     /// 花名册顺序必须确定（第一位 = 主机），故用 Vec 而非 HashMap。
     players: Vec<(String, String)>,
+    /// 房间可见性：true = 公开（出现在 /api/rooms），false = 私密（凭房间号加入）。
+    /// 由房主通过 set_room_public 切换。
+    public: bool,
 }
 
 struct Connection {
@@ -111,6 +115,7 @@ async fn main() {
         .route("/api/admin/games", get(catalog::admin_list_handler))
         .route("/api/admin/games/:id/review", post(catalog::review_handler))
         .route("/api/rooms", get(rooms_handler))
+        .route("/api/rooms/:id", get(room_detail_handler))
         .route("/api/scores", post(submit_score))
         .route("/api/leaderboard", get(leaderboard_handler))
         .route("/api/auth/register", post(register_handler))
@@ -256,6 +261,13 @@ async fn handle_text(state: &Arc<AppState>, player_id: &str, raw: &[u8]) -> Resu
                 Err(e) => send_error(state, player_id, "bad_create_room", &e.to_string()).await,
             }
         }
+        MessageType::SetRoomPublic => {
+            // 房主设置房间可见性：私密房间从房间列表隐藏，凭房间号仍可加入
+            match serde_json::from_value::<SetRoomPublicPayload>(msg.payload) {
+                Ok(p) => set_room_public(state, player_id, p.public).await,
+                Err(e) => send_error(state, player_id, "bad_set_public", &e.to_string()).await,
+            }
+        }
         MessageType::LeaveGame => {
             leave_room(state, player_id).await;
         }
@@ -343,6 +355,7 @@ async fn join_room(
                             game_type: payload.game_type.clone(),
                             max_players: max,
                             players,
+                            public: true,
                         },
                     );
                     info!(
@@ -369,9 +382,12 @@ async fn join_room(
     info!("Player {} joined room {} ({})", player_id, room_id, game_type);
 
     // 回给本人（花名册此刻再取一次，短暂持读锁）
-    let roster = {
+    let (roster, room_public) = {
         let rooms = state.rooms.read().await;
-        rooms.get(&room_id).map(roster_of).unwrap_or_default()
+        rooms
+            .get(&room_id)
+            .map(|r| (roster_of(r), r.public))
+            .unwrap_or_default()
     };
     let found = WSMessage::new(
         MessageType::MatchFound,
@@ -380,6 +396,7 @@ async fn join_room(
             player_id: player_id.to_string(),
             players: roster,
             max_players,
+            public: room_public,
         })
         .unwrap_or_default(),
     );
@@ -396,6 +413,63 @@ async fn join_room(
     );
     broadcast_in(&state, &room_id, joined, Some(player_id)).await;
     broadcast_room_state(&state, &room_id).await;
+}
+
+/// 房主设置房间可见性。仅花名册第一位（房主）可操作；
+/// GET /api/rooms/:id：单房间查询（含私密房间）——大厅"凭房间号加入"用它解析 game_type。
+async fn room_detail_handler(
+    State(state): State<Arc<AppState>>,
+    axum::extract::Path(room_id): axum::extract::Path<String>,
+) -> Response {
+    let rooms = state.rooms.read().await;
+    match rooms.get(&room_id) {
+        Some(r) => (
+            StatusCode::OK,
+            Json(serde_json::json!({
+                "room": RoomSummary {
+                    id: r.id.clone(),
+                    game_type: r.game_type.clone(),
+                    player_count: r.players.len(),
+                    max_players: r.max_players,
+                }
+            })),
+        )
+            .into_response(),
+        None => (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "error": "room_not_found" })),
+        )
+            .into_response(),
+    }
+}
+
+/// 私密房间从 /api/rooms 隐藏，凭房间号加入不受影响。
+async fn set_room_public(state: &Arc<AppState>, player_id: &str, public: bool) {
+    let room_id = {
+        let conns = state.conns.read().await;
+        conns.get(player_id).and_then(|c| c.room_id.clone())
+    };
+    let Some(room_id) = room_id else {
+        send_error(state, player_id, "not_in_room", "你不在任何房间里").await;
+        return;
+    };
+    let is_host = {
+        let rooms = state.rooms.read().await;
+        rooms
+            .get(&room_id)
+            .and_then(|r| r.players.first())
+            .map(|(id, _)| id == player_id)
+            .unwrap_or(false)
+    };
+    if !is_host {
+        send_error(state, player_id, "not_host", "只有房主可以更改房间可见性").await;
+        return;
+    }
+    if let Some(room) = state.rooms.write().await.get_mut(&room_id) {
+        room.public = public;
+    }
+    info!("Room {} visibility -> {} (by {})", room_id, public, player_id);
+    broadcast_room_state(state, &room_id).await;
 }
 
 /// 退出所在房间；房间空了就地解散。返回是否曾在一个房间里。
@@ -527,6 +601,7 @@ async fn broadcast_room_state(state: &Arc<AppState>, room_id: &str) {
                 game_type: room.game_type.clone(),
                 players: roster_of(room),
                 max_players: room.max_players,
+                public: room.public,
             })
             .unwrap_or_default(),
         )
@@ -801,6 +876,7 @@ async fn rooms_handler(State(state): State<Arc<AppState>>) -> Json<serde_json::V
     let rooms = state.rooms.read().await;
     let list: Vec<RoomSummary> = rooms
         .values()
+        .filter(|r| r.public) // 私密房间不上墙，凭房间号加入
         .map(|r| RoomSummary {
             id: r.id.clone(),
             game_type: r.game_type.clone(),

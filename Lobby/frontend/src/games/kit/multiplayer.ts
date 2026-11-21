@@ -30,6 +30,10 @@ export interface MpSession {
   players(): RoomPlayer[]
   roomId(): string | null
   connected(): boolean
+  /** 房间可见性（false = 私密，凭房间号加入） */
+  isPublic(): boolean
+  /** 房主设置房间可见性（服务端校验房主身份） */
+  setPublic(isPublic: boolean): void
   /** 输入上行（→ 房内其他人收到 peer_action） */
   sendInput(payload: unknown): void
   /** 快照广播（主机用 → 房内其他人收到 game_state） */
@@ -37,6 +41,7 @@ export interface MpSession {
   onSnapshot(cb: (payload: any, from: string) => void): void
   onInput(cb: (from: string, payload: any) => void): void
   onPeers(cb: (players: RoomPlayer[], iAmHost: boolean) => void): void
+  onPublicChange(cb: (isPublic: boolean) => void): void
   onStatus(cb: (connected: boolean) => void): void
   onMatched(cb: (roomId: string) => void): void
   dispose(): void
@@ -47,6 +52,7 @@ export function createMpSession(opts: MpSessionOptions): MpSession {
   let myId: string | null = null
   let roomId: string | null = null
   let players: RoomPlayer[] = []
+  let roomIsPublic = true
   let disposed = false
 
   const hostId = () => players[0]?.id ?? null
@@ -55,15 +61,21 @@ export function createMpSession(opts: MpSessionOptions): MpSession {
   client.on('status', (s: string) => {
     statusCbs.forEach((cb) => cb(s === 'open'))
   })
-  client.on('match_found', (info: { room_id: string; player_id: string; players: RoomPlayer[] }) => {
+  client.on('match_found', (info: { room_id: string; player_id: string; players: RoomPlayer[]; public?: boolean }) => {
     roomId = info.room_id
     myId = info.player_id
     players = info.players
+    roomIsPublic = info.public ?? true
+    publicCbs.forEach((cb) => cb(roomIsPublic))
     matchedCbs.forEach((cb) => cb(info.room_id))
     peersCbs.forEach((cb) => cb(players, isHost()))
   })
-  client.on('room_state', (info: { players: RoomPlayer[] }) => {
+  client.on('room_state', (info: { players: RoomPlayer[]; public?: boolean }) => {
     players = info.players
+    if (info.public != null) {
+      roomIsPublic = info.public
+      publicCbs.forEach((cb) => cb(roomIsPublic))
+    }
     peersCbs.forEach((cb) => cb(players, isHost()))
   })
   client.on('peer_joined', () => {
@@ -79,6 +91,7 @@ export function createMpSession(opts: MpSessionOptions): MpSession {
   const snapshotCbs: Array<(payload: any, from: string) => void> = []
   const inputCbs: Array<(from: string, payload: any) => void> = []
   const peersCbs: Array<(players: RoomPlayer[], iAmHost: boolean) => void> = []
+  const publicCbs: Array<(isPublic: boolean) => void> = []
   const statusCbs: Array<(connected: boolean) => void> = []
   const matchedCbs: Array<(roomId: string) => void> = []
 
@@ -97,11 +110,14 @@ export function createMpSession(opts: MpSessionOptions): MpSession {
     players: () => players,
     roomId: () => roomId,
     connected: () => client.connected,
+    isPublic: () => roomIsPublic,
+    setPublic: (v) => client.setRoomPublic(v),
     sendInput: (payload) => client.sendAction(payload),
     sendSnapshot: (payload) => client.sendState(payload),
     onSnapshot: (cb) => snapshotCbs.push(cb),
     onInput: (cb) => inputCbs.push(cb),
     onPeers: (cb) => peersCbs.push(cb),
+    onPublicChange: (cb) => publicCbs.push(cb),
     onStatus: (cb) => statusCbs.push(cb),
     onMatched: (cb) => matchedCbs.push(cb),
     dispose: () => {

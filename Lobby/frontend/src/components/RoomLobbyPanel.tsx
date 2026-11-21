@@ -26,6 +26,10 @@ interface RoomLobbyPanelProps {
   onStart: () => void
   /** 游戏名等说明行 */
   subtitle?: ReactNode
+  /** 房间可见性（false = 私密，不出现在大厅房间列表） */
+  isPublic?: boolean
+  /** 房主切换可见性；非房主传 null/undefined 隐藏开关 */
+  onTogglePublic?: (() => void) | null
 }
 
 export default function RoomLobbyPanel({
@@ -36,6 +40,8 @@ export default function RoomLobbyPanel({
   onToggleReady,
   onStart,
   subtitle,
+  isPublic = true,
+  onTogglePublic = null,
 }: RoomLobbyPanelProps) {
   const allReady = players.length > 0 && players.every((p) => p.ready)
 
@@ -45,7 +51,18 @@ export default function RoomLobbyPanel({
       <div className="w-full max-w-md bg-white rounded-3xl border-2 border-[var(--ink)] shadow-[7px_7px_0_var(--ink)] p-6 modal-in">
         <div className="flex items-center justify-between mb-1">
           <h2 className="text-xl font-extrabold">🌐 房间大厅</h2>
-          <span className="tag">房间 {roomId?.slice(0, 6)}</span>
+          <span
+            className="tag cursor-pointer select-none"
+            title={roomId ? `点击复制完整房间号：${roomId}` : undefined}
+            data-room-id={roomId ?? ''}
+            onClick={() => {
+              if (roomId && navigator.clipboard) {
+                void navigator.clipboard.writeText(roomId)
+              }
+            }}
+          >
+            房间 {roomId?.slice(0, 6)} 📋
+          </span>
         </div>
         <p className="text-[11px] text-gray-400 font-bold mb-4">
           {subtitle ?? '等待开局'} · {isHost ? '你是房主 👑' : '等待房主开局'}
@@ -73,6 +90,22 @@ export default function RoomLobbyPanel({
             </li>
           ))}
         </ul>
+        {/* 可见性（房主开关；私密房间不上房间列表，凭房间号加入） */}
+        <div className="flex items-center justify-between px-3 py-2 mb-4 rounded-xl border-2 border-[var(--paper)] bg-[var(--paper)]/60">
+          <span className="text-xs font-extrabold text-gray-600">
+            {isPublic ? '🌐 公开房间 · 大厅列表可见' : '🔒 私密房间 · 凭房间号加入'}
+          </span>
+          {isHost && onTogglePublic && (
+            <button
+              onClick={onTogglePublic}
+              className={`px-3 py-1 rounded-lg text-xs font-extrabold border-2 border-[var(--ink)] transition-all ${
+                isPublic ? 'bg-white text-gray-600' : 'bg-[var(--ink)] text-white'
+              }`}
+            >
+              {isPublic ? '转为私密' : '转为公开'}
+            </button>
+          )}
+        </div>
         <div className="grid grid-cols-2 gap-3">
           <button
             onClick={onToggleReady}

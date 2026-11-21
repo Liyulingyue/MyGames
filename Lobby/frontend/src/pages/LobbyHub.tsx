@@ -68,6 +68,27 @@ export default function LobbyHub() {
   const multiplayerGames = games.filter((g) => g.supportsRoomJoin)
   const playersOnline = rooms.reduce((sum, r) => sum + r.player_count, 0)
   const [createOpen, setCreateOpen] = useState(false)
+  const [roomCode, setRoomCode] = useState('')
+  const [roomJoinErr, setRoomJoinErr] = useState<string | null>(null)
+
+  // 凭房间号加入：解析房间（含私密房间）→ 跳到对应游戏的房间大厅
+  const joinByCode = () => {
+    const id = roomCode.trim()
+    if (!id) return
+    setRoomJoinErr(null)
+    fetch(`/api/rooms/${encodeURIComponent(id)}`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('notfound'))))
+      .then((d) => {
+        const room = d.room
+        const game = games.find((g) => g.id === room.game_type)
+        if (!game) {
+          setRoomJoinErr('该房间的游戏当前不可用')
+          return
+        }
+        navigate(`${launchPathOf(game, playerName)}&room=${encodeURIComponent(room.id)}`)
+      })
+      .catch(() => setRoomJoinErr('房间不存在——检查房间号'))
+  }
 
   return (
     <Layout>
@@ -100,7 +121,29 @@ export default function LobbyHub() {
             >
               ➕ 创建房间
             </button>
+            <div className="flex items-center gap-2">
+              <input
+                value={roomCode}
+                onChange={(e) => {
+                  setRoomCode(e.target.value)
+                  setRoomJoinErr(null)
+                }}
+                onKeyDown={(e) => e.key === 'Enter' && joinByCode()}
+                placeholder="🔑 房间号"
+                className="input-field px-4 py-2.5 rounded-2xl text-sm w-36"
+              />
+              <button
+                onClick={joinByCode}
+                disabled={!roomCode.trim()}
+                className="btn-secondary px-4 py-2.5 rounded-2xl text-sm font-extrabold disabled:opacity-40"
+              >
+                加入
+              </button>
+            </div>
           </div>
+          {roomJoinErr && (
+            <p className="w-full mt-2 text-xs font-extrabold text-[var(--bad)]">{roomJoinErr}</p>
+          )}
         </div>
 
         {/* 房间板 */}
