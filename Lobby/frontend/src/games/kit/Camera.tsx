@@ -120,13 +120,15 @@ export default function Camera({
           </div>
         ) : (
           <>
+            {/* 视频只作采集源（隐藏但持续解码）：PIP 画面 = 被检测的那一帧，
+                只呈现"当下"，不再叠加显示底层视频流 */}
             <video
               ref={videoRef}
               autoPlay
               playsInline
               muted
-              className={`absolute ${displayMode !== 'drawing' ? '' : 'hidden'}`}
-              style={{ width, height, objectFit: 'cover', transform: mirrored ? 'scaleX(-1)' : 'none' }}
+              className="absolute opacity-0 pointer-events-none"
+              style={{ width, height, objectFit: 'cover' }}
             />
             <canvas
               ref={canvasRef}
