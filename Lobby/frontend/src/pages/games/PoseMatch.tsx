@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
-import { Header, Layout, Camera } from '../../components'
+import { Header, Layout, Camera, GameStartPanel } from '../../components'
 
 interface TargetPose {
   name: string
@@ -23,17 +23,22 @@ const TARGET_POSES: TargetPose[] = [
 
 export default function PoseMatch() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const containerRef = useRef<HTMLDivElement>(null)
-  
+
   const [score, setScore] = useState(0)
   const [gameStarted, setGameStarted] = useState(false)
   const [timeLeft, setTimeLeft] = useState(30)
+  const [difficulty, setDifficulty] = useState<'casual' | 'standard'>('casual')
+  const difficultyRef = useRef<'casual' | 'standard'>('casual')
+  const thresholdRef = useRef(80)
+
+  useEffect(() => {
+    difficultyRef.current = difficulty
+    thresholdRef.current = difficulty === 'casual' ? 60 : 80
+  }, [difficulty])
+
   const [currentPose, setCurrentPose] = useState<TargetPose>(TARGET_POSES[0])
-  const [matchScore, setMatchScore] = useState(0)
-  const [displayMode, setDisplayMode] = useState<'original' | 'drawing' | 'overlay'>('overlay')
-  const [mirrored, setMirrored] = useState(true)
-  const [splitRatio, setSplitRatio] = useState(25)
-  const [isDragging, setIsDragging] = useState(false)
+  const [displayMode] = useState<'original' | 'drawing' | 'overlay'>('overlay')
+  const [mirrored] = useState(true)
   const [matched, setMatched] = useState(false)
   
   const gameLoopRef = useRef<number | null>(null)
@@ -187,7 +192,7 @@ export default function PoseMatch() {
   const startGame = useCallback(() => {
     setGameStarted(true)
     setScore(0)
-    setTimeLeft(30)
+    setTimeLeft(difficultyRef.current === 'casual' ? 45 : 30)
     setMatched(false)
     const randomPose = TARGET_POSES[Math.floor(Math.random() * TARGET_POSES.length)]
     setCurrentPose(randomPose)
@@ -196,9 +201,8 @@ export default function PoseMatch() {
   const resetGame = useCallback(() => {
     setGameStarted(false)
     setScore(0)
-    setTimeLeft(30)
+    setTimeLeft(difficultyRef.current === 'casual' ? 45 : 30)
     setMatched(false)
-    setMatchScore(0)
     if (timerRef.current) clearInterval(timerRef.current)
     if (gameLoopRef.current) cancelAnimationFrame(gameLoopRef.current)
   }, [])
@@ -230,43 +234,15 @@ export default function PoseMatch() {
     drawTargetPose(ctx, currentPose, canvas.width, canvas.height)
   }, [currentPose, drawTargetPose])
 
-  const handleMouseDown = useCallback((e: React.MouseEvent) => {
-    e.preventDefault()
-    setIsDragging(true)
-  }, [])
-
-  const handleMouseMove = useCallback((e: MouseEvent) => {
-    if (!isDragging || !containerRef.current) return
-    const rect = containerRef.current.getBoundingClientRect()
-    const newRatio = ((e.clientX - rect.left) / rect.width) * 100
-    setSplitRatio(Math.max(15, Math.min(70, newRatio)))
-  }, [isDragging])
-
-  const handleMouseUp = useCallback(() => {
-    setIsDragging(false)
-  }, [])
-
-  useEffect(() => {
-    if (isDragging) {
-      window.addEventListener('mousemove', handleMouseMove)
-      window.addEventListener('mouseup', handleMouseUp)
-    }
-    return () => {
-      window.removeEventListener('mousemove', handleMouseMove)
-      window.removeEventListener('mouseup', handleMouseUp)
-    }
-  }, [isDragging, handleMouseMove, handleMouseUp])
-
   const handlePoseResult = useCallback((hasPerson: boolean, landmarks: any[] | null) => {
     if (!gameStarted || matched) return
     
     if (hasPerson && landmarks) {
       poseLandmarksRef.current = landmarks
       const match = calculateMatch(landmarks)
-      setMatchScore(match)
       
       const now = Date.now()
-      if (match >= 80 && now - lastPoseMatchRef.current > 1000) {
+      if (match >= thresholdRef.current && now - lastPoseMatchRef.current > 1000) {
         setScore(prev => prev + 1)
         setMatched(true)
         lastPoseMatchRef.current = now
@@ -283,123 +259,90 @@ export default function PoseMatch() {
   return (
     <Layout>
       <Header title="🎯 Pose Match" showBack />
-      
-      <main ref={containerRef} className="flex h-[calc(100vh-80px)] select-none">
-        <div style={{ width: `${splitRatio}%` }} className="flex-shrink-0 p-6 flex flex-col gap-5 overflow-y-auto">
-          <div className="bg-slate-800/50 rounded-xl px-4 py-4 text-center">
-            <span className="text-white text-2xl font-bold">得分: {score}</span>
-          </div>
 
-          {gameStarted && (
-            <div className="bg-slate-800/50 rounded-xl px-4 py-3 text-center">
-              <span className={`text-2xl font-bold ${timeLeft <= 10 ? 'text-red-400' : 'text-white'}`}>
-                {timeLeft}秒
-              </span>
-            </div>
-          )}
+      <main className="relative h-[calc(100vh-72px)] w-full overflow-hidden bg-[#1a1a2e]">
+        <div className="absolute inset-0 flex items-center justify-center">
+          <canvas
+            ref={canvasRef}
+            width={400}
+            height={400}
+            className="h-full aspect-square"
+          />
+        </div>
 
-          <div className="flex items-center justify-center gap-3">
-            <div className={`text-4xl ${matched ? 'animate-bounce' : ''}`}>{currentPose.icon}</div>
-            <div className="text-center">
-              <div className="text-white text-xl font-bold">{currentPose.label}</div>
-              <div className="text-slate-400 text-sm">{currentPose.description}</div>
-            </div>
-          </div>
+        <div className="absolute top-3 left-4 z-20 px-4 py-2 rounded-xl border-2 border-[var(--ink)] bg-white shadow-[3px_3px_0_var(--ink)]">
+          <p className="text-[10px] text-gray-500 font-extrabold tracking-widest">SCORE</p>
+          <p className="text-xl font-extrabold font-mono leading-tight">{score}</p>
+        </div>
+        <div className="absolute top-3 right-44 z-20 px-4 py-2 rounded-xl border-2 border-[var(--ink)] bg-white shadow-[3px_3px_0_var(--ink)] text-center">
+          <p className="text-[10px] text-gray-500 font-extrabold tracking-widest">TIME</p>
+          <p className="text-xl font-extrabold font-mono leading-tight">{timeLeft}s</p>
+        </div>
 
-          {gameStarted && (
-            <div className="bg-slate-800/50 rounded-xl p-4">
-              <div className="flex justify-between text-sm mb-2">
-                <span className="text-slate-400">匹配度</span>
-                <span className={`font-bold ${matchScore >= 80 ? 'text-green-400' : matchScore >= 50 ? 'text-yellow-400' : 'text-white'}`}>
-                  {matchScore}%
-                </span>
-              </div>
-              <div className="h-3 bg-slate-700 rounded-full overflow-hidden">
-                <div 
-                  className={`h-full transition-all duration-200 ${matchScore >= 80 ? 'bg-green-500' : matchScore >= 50 ? 'bg-yellow-500' : 'bg-primary-500'}`}
-                  style={{ width: `${matchScore}%` }}
-                />
-              </div>
-              {matchScore >= 80 && (
-                <div className="text-center text-green-400 font-bold mt-2 animate-pulse">✓ 匹配成功!</div>
-              )}
-            </div>
-          )}
+        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex gap-2">
+          <span className="px-3.5 py-1.5 rounded-lg text-xs font-extrabold border-2 border-[var(--ink)] bg-[var(--brand-2)] text-white">
+            📷 体感 · 摆出屏幕上的姿势
+          </span>
+        </div>
 
+        <div className="absolute top-3 right-4 z-30 w-44 rounded-2xl border-2 border-[var(--ink)] overflow-hidden shadow-[4px_4px_0_var(--ink)] bg-white">
           <Camera
             onDirectionChange={() => {}}
-            enabled={gameStarted}
-            width={340}
-            height={255}
+            enabled={true}
+            width={172}
+            height={129}
             mirrored={mirrored}
             displayMode={displayMode}
             onPoseResult={handlePoseResult}
           />
-
-          <div className="flex items-center gap-4">
-            <div className="flex items-center gap-2">
-              <span className="text-slate-400 text-xs">显示:</span>
-              <div className="flex gap-1">
-                {(['original', 'drawing', 'overlay'] as const).map(mode => (
-                  <button
-                    key={mode}
-                    onClick={() => setDisplayMode(mode)}
-                    className={`px-2 py-1 rounded text-xs font-medium ${
-                      displayMode === mode
-                        ? 'bg-primary-600 text-white'
-                        : 'bg-slate-700 text-slate-300 hover:bg-slate-600'
-                    }`}
-                  >
-                    {mode === 'original' ? '原图' : mode === 'drawing' ? '绘制' : '叠加'}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <label className="flex items-center gap-1.5 text-slate-300 text-xs cursor-pointer">
-              <input
-                type="checkbox"
-                checked={mirrored}
-                onChange={(e) => setMirrored(e.target.checked)}
-                className="rounded"
-              />
-              镜像
-            </label>
-          </div>
-
-          <div className="mt-auto flex gap-3">
-            {!gameStarted && (
-              <button
-                onClick={startGame}
-                className="flex-1 px-6 py-3 bg-gradient-to-r from-primary-500 to-primary-600 text-white font-bold rounded-xl hover:from-primary-600 hover:to-primary-700 transition-all shadow-lg"
-              >
-                开始游戏
-              </button>
-            )}
-            {gameStarted && (
-              <button
-                onClick={resetGame}
-                className="flex-1 px-6 py-3 bg-gradient-to-r from-gray-500 to-gray-600 text-white font-bold rounded-xl hover:from-gray-600 hover:to-gray-700 transition-all shadow-lg"
-              >
-                结束游戏
-              </button>
-            )}
+          <div className="px-2.5 py-1.5 border-t-2 border-[var(--ink)] bg-white">
+            <span className="text-[10px] font-extrabold text-gray-500">📷 体感镜头</span>
           </div>
         </div>
 
-        <div
-          onMouseDown={handleMouseDown}
-          className="w-1 bg-gray-300 cursor-col-resize flex-shrink-0 hover:bg-primary-400 transition-colors"
-        />
+        <div className="absolute bottom-3 left-4 z-20">
+          <span className="tag">难度：{difficulty === 'casual' ? '🌿 休闲' : '⚡ 标准'}</span>
+        </div>
 
-        <div className="flex-1 flex items-center justify-center p-4">
-          <canvas
-            ref={canvasRef}
-            width={500}
-            height={500}
-            className="border-2 border-slate-600 rounded-lg shadow-lg w-full h-full"
-            style={{ maxWidth: 'calc(100vh - 120px)', maxHeight: 'calc(100vh - 120px)' }}
+        {!gameStarted && (
+          <GameStartPanel
+            icon="🎯"
+            title="Pose Match"
+            rules={[
+              '摄像头捕捉你的身体姿态',
+              '摆出屏幕目标姿势即可得分',
+              '休闲模式匹配阈值降至 60%',
+              '45 秒内尽可能多地匹配',
+            ]}
+            modes={[
+              { key: 'pose', label: '📷 体感', desc: '摄像头姿态识别（本游戏核心玩法）', icon: '📷' },
+            ]}
+            mode="pose"
+            onModeChange={() => {}}
+            difficulty={{
+              value: difficulty,
+              onChange: (d) => setDifficulty(d as 'casual' | 'standard'),
+              options: [
+                { key: 'casual', label: '🌿 休闲', desc: '匹配阈值降至 60%，时长 45s' },
+                { key: 'standard', label: '⚡ 标准', desc: '阈值 80%，时长 30s' },
+              ],
+            }}
+            onStart={() => startGame()}
+            startLabel="开始游戏"
           />
-        </div>
+        )}
+
+        {timeLeft <= 0 && (
+          <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/60">
+            <div className="bg-white border-2 border-[var(--ink)] rounded-3xl shadow-[8px_8px_0_var(--ink)] p-10 text-center">
+              <span className="text-[var(--brand)] font-extrabold text-3xl block mb-4">⏰ 时间到!</span>
+              <span className="text-gray-800 text-xl block mb-6 font-bold">得分: {score}</span>
+              <button onClick={startGame} className="btn-primary px-8 py-3 rounded-xl text-sm">
+                再来一局
+              </button>
+            </div>
+          </div>
+        )}
       </main>
     </Layout>
   )

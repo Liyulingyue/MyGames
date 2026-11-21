@@ -17,15 +17,12 @@ interface Car {
 
 export default function PoseCars() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const containerRef = useRef<HTMLDivElement>(null)
   
   const [score, setScore] = useState('0:00')
   const [gameStarted, setGameStarted] = useState(false)
   const [gameOver, setGameOver] = useState(false)
-  const [displayMode, setDisplayMode] = useState<'original' | 'drawing' | 'overlay'>('overlay')
-  const [mirrored, setMirrored] = useState(true)
-  const [splitRatio, setSplitRatio] = useState(25)
-  const [isDragging, setIsDragging] = useState(false)
+  const [displayMode] = useState<'original' | 'drawing' | 'overlay'>('overlay')
+  const [mirrored] = useState(true)
   const [difficulty, setDifficulty] = useState<'casual' | 'standard'>('casual')
   const difficultyRef = useRef<'casual' | 'standard'>('casual')
   const [controlMode, setControlMode] = useState<'pose' | 'keyboard'>('pose')
@@ -259,159 +256,95 @@ export default function PoseCars() {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [handleKeyDown])
 
-  const handleMouseDown = useCallback((e: React.MouseEvent) => {
-    e.preventDefault()
-    setIsDragging(true)
-  }, [])
-
-  const handleMouseMove = useCallback((e: MouseEvent) => {
-    if (!isDragging || !containerRef.current) return
-    const rect = containerRef.current.getBoundingClientRect()
-    const newRatio = ((e.clientX - rect.left) / rect.width) * 100
-    setSplitRatio(Math.max(15, Math.min(70, newRatio)))
-  }, [isDragging])
-
-  const handleMouseUp = useCallback(() => {
-    setIsDragging(false)
-  }, [])
-
-  useEffect(() => {
-    if (isDragging) {
-      window.addEventListener('mousemove', handleMouseMove)
-      window.addEventListener('mouseup', handleMouseUp)
-    }
-    return () => {
-      window.removeEventListener('mousemove', handleMouseMove)
-      window.removeEventListener('mouseup', handleMouseUp)
-    }
-  }, [isDragging, handleMouseMove, handleMouseUp])
-
   return (
     <Layout>
       <Header title="🏎️ Pose Cars" showBack />
-      
-      <main ref={containerRef} className="flex h-[calc(100vh-80px)] select-none">
-        <div style={{ width: `${splitRatio}%` }} className="flex-shrink-0 p-6 flex flex-col gap-5 overflow-y-auto h-full">
-          <div className="flex items-center justify-center bg-slate-800/50 rounded-xl px-4 py-4">
-            <span className="text-white text-2xl font-bold">得分: {score}</span>
-          </div>
 
-          <div className="flex items-center justify-center gap-3 bg-slate-800/50 rounded-xl px-4 py-3">
-            <div className={`w-4 h-4 rounded-full ${gameStarted ? 'bg-green-500 animate-pulse' : 'bg-gray-500'}`}></div>
-            <span className="text-white text-sm">{gameStarted ? '游戏中' : gameOver ? '结束' : '等待开始'}</span>
-          </div>
+      <main className="relative h-[calc(100vh-72px)] w-full overflow-hidden bg-[#87CEEB]">
+        <div className="absolute inset-0 flex items-center justify-center">
+          <canvas
+            ref={canvasRef}
+            width={400}
+            height={600}
+            className="h-full aspect-[2/3]"
+          />
+        </div>
 
+        <div className="absolute top-3 left-4 z-20 px-4 py-2 rounded-xl border-2 border-[var(--ink)] bg-white shadow-[3px_3px_0_var(--ink)]">
+          <p className="text-[10px] text-gray-500 font-extrabold tracking-widest">SCORE</p>
+          <p className="text-xl font-extrabold font-mono leading-tight">{score}</p>
+        </div>
+
+        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex gap-2">
+          {([['pose', '📷 体感'], ['keyboard', '⌨️ 键盘']] as const).map(([k, label]) => (
+            <button
+              key={k}
+              onClick={() => setControlMode(k)}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold border-2 border-[var(--ink)] transition-all ${
+                controlMode === k
+                  ? 'bg-[var(--ink)] text-white shadow-[2px_2px_0_rgba(20,20,20,0.3)]'
+                  : 'bg-white text-gray-600 hover:translate-y-[-1px]'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="absolute top-3 right-4 z-30 w-44 rounded-2xl border-2 border-[var(--ink)] overflow-hidden shadow-[4px_4px_0_var(--ink)] bg-white">
           <Camera
             onDirectionChange={() => {}}
-            enabled={true}
-            width={340}
-            height={255}
+            enabled={controlMode === 'pose'}
+            width={172}
+            height={129}
             mirrored={mirrored}
             displayMode={displayMode}
             onPoseResult={handlePoseResult}
           />
-
-          <div className="flex items-center gap-4">
-            <div className="flex items-center gap-2">
-              <span className="text-slate-400 text-xs">显示:</span>
-              <div className="flex gap-1">
-                {(['original', 'drawing', 'overlay'] as const).map(mode => (
-                  <button
-                    key={mode}
-                    onClick={() => setDisplayMode(mode)}
-                    className={`px-2 py-1 rounded text-xs font-medium ${
-                      displayMode === mode
-                        ? 'bg-primary-600 text-white'
-                        : 'bg-slate-700 text-slate-300 hover:bg-slate-600'
-                    }`}
-                  >
-                    {mode === 'original' ? '原图' : mode === 'drawing' ? '绘制' : '叠加'}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <label className="flex items-center gap-1.5 text-slate-300 text-xs cursor-pointer">
-              <input
-                type="checkbox"
-                checked={mirrored}
-                onChange={(e) => setMirrored(e.target.checked)}
-                className="rounded"
-              />
-              镜像
-            </label>
-          </div>
-
-          <div className="bg-slate-800/50 rounded-xl p-4 space-y-2">
-            <p className="text-white text-sm">🎮 双手举起作为方向盘</p>
-            <p className="text-white text-sm">⌨️ 两手交叉开始游戏</p>
-            <p className="text-white text-sm">🏎️ 躲避对面来车，坚持更久</p>
-          </div>
-
-          <div className="mt-auto flex gap-3">
-            {(gameOver || !gameStarted) && (
-              <button
-                onClick={resetGame}
-                className="flex-1 px-6 py-3 bg-gradient-to-r from-green-500 to-emerald-600 text-white font-bold rounded-xl hover:from-green-600 hover:to-emerald-700 transition-all shadow-lg"
-              >
-                {gameOver ? '重新开始' : '开始游戏'}
-              </button>
-            )}
+          <div className="px-2.5 py-1.5 border-t-2 border-[var(--ink)] bg-white">
+            <span className="text-[10px] font-extrabold text-gray-500">📷 体感镜头 · 双手方向盘</span>
           </div>
         </div>
 
-        <div
-          onMouseDown={handleMouseDown}
-          className="w-1 bg-gray-300 cursor-col-resize flex-shrink-0 hover:bg-primary-400 transition-colors"
-        />
+        <div className="absolute bottom-3 left-4 z-20">
+          <span className="tag">难度：{difficulty === 'casual' ? '🌿 休闲' : '⚡ 标准'}</span>
+        </div>
 
-        <div className="flex-1 flex items-center justify-center p-4 relative">
-          <canvas
-            ref={canvasRef}
-            width={GAME_WIDTH}
-            height={GAME_HEIGHT}
-            className="border-2 border-slate-600 rounded-lg shadow-lg"
-            style={{ maxWidth: 'calc(100vh - 120px)', maxHeight: 'calc(100vh - 120px)' }}
+        {!gameStarted && (
+          <GameStartPanel
+            icon="🏎️"
+            title="Pose Cars"
+            rules={[
+              '双手举起当方向盘：倾斜手臂即转向',
+              '← → / A D 键盘同样可以转向',
+              '躲避对面来车，坚持越久分越高',
+              '休闲模式来车更少更慢',
+            ]}
+            modes={[
+              { key: 'pose', label: '📷 体感', desc: '摄像头捕捉双手角度', icon: '📷' },
+              { key: 'keyboard', label: '⌨️ 键盘', desc: '← → / A D 转向', icon: '⌨️' },
+            ]}
+            mode={controlMode}
+            onModeChange={(m) => setControlMode(m as 'pose' | 'keyboard')}
+            difficulty={{
+              value: difficulty,
+              onChange: (d) => setDifficulty(d as 'casual' | 'standard'),
+              options: [
+                { key: 'casual', label: '🌿 休闲', desc: '来车更少更慢' },
+                { key: 'standard', label: '⚡ 标准', desc: '原始生成频率与车速' },
+              ],
+            }}
+            onStart={() => startGame()}
+            startLabel="开始游戏"
           />
-          
-          {!gameStarted && (
-            <GameStartPanel
-              icon="🏎️"
-              title="Pose Cars"
-              rules={[
-                '双手举起当方向盘：倾斜手臂即转向',
-                '两手交叉：立即开始游戏',
-                '← → / A D 键盘同样可以转向',
-                '躲避对面来车，坚持越久分越高',
-              ]}
-              modes={[
-                { key: 'pose', label: '📷 体感', desc: '摄像头捕捉双手角度', icon: '📷' },
-                { key: 'keyboard', label: '⌨️ 键盘', desc: '← → / A D 转向', icon: '⌨️' },
-              ]}
-              mode={controlMode}
-              onModeChange={(m) => setControlMode(m as 'pose' | 'keyboard')}
-              difficulty={{
-                value: difficulty,
-                onChange: (d) => setDifficulty(d as 'casual' | 'standard'),
-                options: [
-                  { key: 'casual', label: '🌿 休闲', desc: '来车更少更慢' },
-                  { key: 'standard', label: '⚡ 标准', desc: '原始生成频率与车速' },
-                ],
-              }}
-              onStart={() => startGame()}
-              startLabel="开始游戏"
-            />
-          )}
-        </div>
+        )}
 
         {gameOver && (
-          <div className="absolute inset-0 flex items-center justify-center bg-black/50">
-            <div className="bg-slate-800 rounded-2xl p-8 text-center">
-              <span className="text-red-400 font-bold text-3xl block mb-4">撞车了!</span>
-              <span className="text-white text-xl block mb-6">得分: {score}</span>
-              <button
-                onClick={resetGame}
-                className="px-8 py-3 bg-gradient-to-r from-green-500 to-emerald-600 text-white font-bold rounded-xl hover:from-green-600 hover:to-emerald-700 transition-all shadow-lg"
-              >
+          <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/60">
+            <div className="bg-white border-2 border-[var(--ink)] rounded-3xl shadow-[8px_8px_0_var(--ink)] p-10 text-center">
+              <span className="text-[var(--bad)] font-extrabold text-3xl block mb-4">撞车了!</span>
+              <span className="text-gray-800 text-xl block mb-6 font-bold">得分: {score}</span>
+              <button onClick={resetGame} className="btn-primary px-8 py-3 rounded-xl text-sm">
                 重新开始
               </button>
             </div>

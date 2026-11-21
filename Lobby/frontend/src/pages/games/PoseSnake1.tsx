@@ -12,16 +12,13 @@ interface Point {
 
 export default function PoseSnake1() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const containerRef = useRef<HTMLDivElement>(null)
   
   const [score, setScore] = useState(0)
   const [controlMode, setControlMode] = useState<'pose' | 'keyboard'>('pose')
   const [gameStarted, setGameStarted] = useState(false)
   const [gameOver, setGameOver] = useState(false)
-  const [displayMode, setDisplayMode] = useState<'original' | 'drawing' | 'overlay'>('overlay')
+  const [displayMode] = useState<'original' | 'drawing' | 'overlay'>('overlay')
   const [mirrored, setMirrored] = useState(true)
-  const [splitRatio, setSplitRatio] = useState(25)
-  const [isDragging, setIsDragging] = useState(false)
   const [difficulty, setDifficulty] = useState<'casual' | 'standard'>('casual')
   const difficultyRef = useRef<'casual' | 'standard'>('casual')
 
@@ -213,190 +210,114 @@ export default function PoseSnake1() {
     }
   }, [gameLoop])
 
-  const handleMouseDown = useCallback((e: React.MouseEvent) => {
-    e.preventDefault()
-    setIsDragging(true)
-  }, [])
-
-  const handleMouseMove = useCallback((e: MouseEvent) => {
-    if (!isDragging || !containerRef.current) return
-    const rect = containerRef.current.getBoundingClientRect()
-    const newRatio = ((e.clientX - rect.left) / rect.width) * 100
-    setSplitRatio(Math.max(15, Math.min(70, newRatio)))
-  }, [isDragging])
-
-  const handleMouseUp = useCallback(() => {
-    setIsDragging(false)
-  }, [])
-
-  useEffect(() => {
-    if (isDragging) {
-      window.addEventListener('mousemove', handleMouseMove)
-      window.addEventListener('mouseup', handleMouseUp)
-    }
-    return () => {
-      window.removeEventListener('mousemove', handleMouseMove)
-      window.removeEventListener('mouseup', handleMouseUp)
-    }
-  }, [isDragging, handleMouseMove, handleMouseUp])
-
   return (
     <Layout>
       <Header title="🐍 PoseSnake" showBack />
-      
-      <main ref={containerRef} className="flex h-[calc(100vh-80px)] select-none relative">
-        <div style={{ width: `${splitRatio}%` }} className="flex-shrink-0 p-6 flex flex-col gap-5 overflow-y-auto h-full">
-          <div className="flex items-center justify-center bg-slate-800/50 rounded-xl px-4 py-4">
-            <span className="text-white text-2xl font-bold">得分: {score}</span>
-          </div>
 
-          <div className="flex gap-2">
-            <button
-              onClick={() => setControlMode('pose')}
-              className={`flex-1 px-3 py-2 rounded-lg font-medium transition-colors ${
-                controlMode === 'pose' 
-                  ? 'bg-primary-600 text-white' 
-                  : 'bg-slate-700 text-slate-300 hover:bg-slate-600'
-              }`}
-            >
-              📷 体感
-            </button>
-            <button
-              onClick={() => setControlMode('keyboard')}
-              className={`flex-1 px-3 py-2 rounded-lg font-medium transition-colors ${
-                controlMode === 'keyboard' 
-                  ? 'bg-primary-600 text-white' 
-                  : 'bg-slate-700 text-slate-300 hover:bg-slate-600'
-              }`}
-            >
-              ⌨️ 键盘
-            </button>
-          </div>
-
-          {controlMode === 'pose' ? (
-            <>
-              <Camera
-                onDirectionChange={handlePoseDirection}
-                enabled={true}
-                width={340}
-                height={255}
-                mirrored={mirrored}
-                displayMode={displayMode}
-              />
-              <div className="flex items-center gap-4">
-                <div className="flex items-center gap-2">
-                  <span className="text-slate-400 text-xs">显示:</span>
-                  <div className="flex gap-1">
-                    {(['original', 'drawing', 'overlay'] as const).map(mode => (
-                      <button
-                        key={mode}
-                        onClick={() => setDisplayMode(mode)}
-                        className={`px-2 py-1 rounded text-xs font-medium ${
-                          displayMode === mode
-                            ? 'bg-primary-600 text-white'
-                            : 'bg-slate-700 text-slate-300 hover:bg-slate-600'
-                        }`}
-                      >
-                        {mode === 'original' ? '原图' : mode === 'drawing' ? '绘制' : '叠加'}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <label className="flex items-center gap-1.5 text-slate-300 text-xs cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={mirrored}
-                    onChange={(e) => setMirrored(e.target.checked)}
-                    className="rounded"
-                  />
-                  镜像
-                </label>
-              </div>
-
-              <div className="bg-slate-800/50 rounded-xl p-4 space-y-2">
-                <p className="text-white text-sm">🎮 体感: 左手左转，右手右转</p>
-                <p className="text-white text-sm">⌨️ 键盘: ← → 转向</p>
-                <p className="text-white text-sm">🐍 吃到食物得分，穿墙得分</p>
-              </div>
-            </>
-          ) : (
-            <div className="bg-slate-800/50 rounded-xl p-4 text-center">
-              <p className="text-slate-300 mb-2 text-sm">按 ← → 开始转向</p>
-              <div className="flex flex-col items-center gap-1 text-xs">
-                <span className="px-3 py-1 bg-slate-700 rounded text-slate-300">← → 左右转向</span>
-                <span className="px-3 py-1 bg-slate-700 rounded text-slate-300">A/D 键也可以</span>
-              </div>
-            </div>
-          )}
-
-          <div className="mt-auto flex gap-3">
-            {(gameStarted || gameOver) && (
-              <button
-                onClick={resetGame}
-                className="flex-1 px-6 py-3 bg-gradient-to-r from-green-500 to-emerald-600 text-white font-bold rounded-xl hover:from-green-600 hover:to-emerald-700 transition-all shadow-lg"
-              >
-                重新开始
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div
-          onMouseDown={handleMouseDown}
-          className="w-1 bg-gray-300 cursor-col-resize flex-shrink-0 hover:bg-primary-400 transition-colors"
-        />
-
-        <div className="flex-1 flex items-center justify-center p-4 relative">
+      {/* 全屏舞台：画布通栏，摄像头画中画，HUD 悬浮 */}
+      <main className="relative h-[calc(100vh-72px)] w-full overflow-hidden">
+        {/* 画布居中铺满 */}
+        <div className="absolute inset-0 flex items-center justify-center bg-[var(--paper)]">
           <canvas
             ref={canvasRef}
             width={600}
             height={600}
-            className="border-2 border-slate-600 rounded-lg shadow-lg"
-            style={{ maxWidth: 'calc(100vh - 120px)', maxHeight: 'calc(100vh - 120px)' }}
+            className="h-full aspect-square"
           />
-          
-          {!gameStarted && !gameOver && (
-            <GameStartPanel
-              icon="🐍"
-              title="PoseSnake 四向"
-              rules={[
-                '左手挥手左转，右手挥手右转',
-                '吃食物得分；撞到自己 = 结束',
-                '墙壁可穿越（从另一侧出现）',
-                '休闲模式蛇速降低约 40%',
-              ]}
-              modes={[
-                { key: 'pose', label: '📷 体感', desc: '摄像头捕捉挥手转向', icon: '📷' },
-                { key: 'keyboard', label: '⌨️ 键盘', desc: '← → / A D 左右转向', icon: '⌨️' },
-              ]}
-              mode={controlMode}
-              onModeChange={(m) => setControlMode(m as 'pose' | 'keyboard')}
-              difficulty={{
-                value: difficulty,
-                onChange: (d) => setDifficulty(d as 'casual' | 'standard'),
-                options: [
-                  { key: 'casual', label: '🌿 休闲', desc: '蛇速降低约 40%，适合上手' },
-                  { key: 'standard', label: '⚡ 标准', desc: '原始速度' },
-                ],
-              }}
-              onStart={() => {
-                gameStartedRef.current = true
-                setGameStarted(true)
-              }}
-              startLabel="开始游戏"
-            />
-          )}
         </div>
 
+        {/* HUD：得分 */}
+        <div className="absolute top-3 left-4 z-20 px-4 py-2 rounded-xl border-2 border-[var(--ink)] bg-white shadow-[3px_3px_0_var(--ink)]">
+          <p className="text-[10px] text-gray-500 font-extrabold tracking-widest">SCORE</p>
+          <p className="text-xl font-extrabold font-mono leading-tight">{score}</p>
+        </div>
+
+        {/* 控制模式切换 */}
+        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex gap-2">
+          {([['pose', '📷 体感'], ['keyboard', '⌨️ 键盘']] as const).map(([k, label]) => (
+            <button
+              key={k}
+              onClick={() => setControlMode(k)}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold border-2 border-[var(--ink)] transition-all ${
+                controlMode === k
+                  ? 'bg-[var(--ink)] text-white shadow-[2px_2px_0_rgba(20,20,20,0.3)]'
+                  : 'bg-white text-gray-600 hover:translate-y-[-1px]'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {/* PIP 摄像头 */}
+        <div className="absolute top-3 right-4 z-30 w-44 rounded-2xl border-2 border-[var(--ink)] overflow-hidden shadow-[4px_4px_0_var(--ink)] bg-white">
+          <Camera
+            onDirectionChange={handlePoseDirection}
+            enabled={controlMode === 'pose'}
+            width={172}
+            height={129}
+            mirrored={mirrored}
+            displayMode={displayMode}
+          />
+          <div className="flex items-center justify-between px-2.5 py-1.5 border-t-2 border-[var(--ink)] bg-white">
+            <span className="text-[10px] font-extrabold text-gray-500">📷 体感镜头</span>
+            <label className="flex items-center gap-1 text-[10px] font-bold text-gray-600 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={mirrored}
+                onChange={(e) => setMirrored(e.target.checked)}
+                className="scale-90"
+              />
+              镜像
+            </label>
+          </div>
+        </div>
+
+        {/* 难度 chip */}
+        <div className="absolute bottom-3 left-4 z-20">
+          <span className="tag">难度：{difficulty === 'casual' ? '🌿 休闲' : '⚡ 标准'}</span>
+        </div>
+
+        {/* 开始面板 */}
+        {!gameStarted && !gameOver && (
+          <GameStartPanel
+            icon="🐍"
+            title="PoseSnake 四向"
+            rules={[
+              '左手挥手左转，右手挥手右转',
+              '吃食物得分；撞到自己 = 结束',
+              '墙壁可穿越（从另一侧出现）',
+              '休闲模式蛇速降低约 40%',
+            ]}
+            modes={[
+              { key: 'pose', label: '📷 体感', desc: '摄像头捕捉挥手转向', icon: '📷' },
+              { key: 'keyboard', label: '⌨️ 键盘', desc: '← → / A D 左右转向', icon: '⌨️' },
+            ]}
+            mode={controlMode}
+            onModeChange={(m) => setControlMode(m as 'pose' | 'keyboard')}
+            difficulty={{
+              value: difficulty,
+              onChange: (d) => setDifficulty(d as 'casual' | 'standard'),
+              options: [
+                { key: 'casual', label: '🌿 休闲', desc: '蛇速降低约 40%，适合上手' },
+                { key: 'standard', label: '⚡ 标准', desc: '原始速度' },
+              ],
+            }}
+            onStart={() => {
+              gameStartedRef.current = true
+              setGameStarted(true)
+            }}
+            startLabel="开始游戏"
+          />
+        )}
+
+        {/* 结束覆盖 */}
         {gameOver && (
-          <div className="absolute inset-0 flex items-center justify-center bg-black/50">
-            <div className="bg-slate-800 rounded-2xl p-8 text-center">
-              <span className="text-red-400 font-bold text-3xl block mb-4">Game Over!</span>
-              <span className="text-white text-xl block mb-6">得分: {score}</span>
-              <button
-                onClick={resetGame}
-                className="px-8 py-3 bg-gradient-to-r from-green-500 to-emerald-600 text-white font-bold rounded-xl hover:from-green-600 hover:to-emerald-700 transition-all shadow-lg"
-              >
+          <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/60">
+            <div className="bg-white border-2 border-[var(--ink)] rounded-3xl shadow-[8px_8px_0_var(--ink)] p-10 text-center">
+              <span className="text-[var(--bad)] font-extrabold text-3xl block mb-4">Game Over!</span>
+              <span className="text-gray-800 text-xl block mb-6 font-bold">得分: {score}</span>
+              <button onClick={resetGame} className="btn-primary px-8 py-3 rounded-xl text-sm">
                 重新开始
               </button>
             </div>
