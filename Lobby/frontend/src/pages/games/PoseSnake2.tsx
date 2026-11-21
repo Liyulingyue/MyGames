@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
-import { Header, Layout, Camera } from '../../components'
+import { Header, Layout, Camera, GameStartPanel } from '../../components'
 import { Direction } from '../../hooks/usePoseDetection'
 
 const CANVAS_WIDTH = 800
@@ -21,12 +21,17 @@ export default function PoseSnake2() {
   const [controlMode, setControlMode] = useState<'pose' | 'keyboard'>('pose')
   const [gameStarted, setGameStarted] = useState(false)
   const [gameOver, setGameOver] = useState(false)
-  const [showInstructions, setShowInstructions] = useState(true)
   const [displayMode, setDisplayMode] = useState<'original' | 'drawing' | 'overlay'>('overlay')
   const [mirrored, setMirrored] = useState(true)
   const [splitRatio, setSplitRatio] = useState(25)
   const [isDragging, setIsDragging] = useState(false)
+  const [difficulty, setDifficulty] = useState<'casual' | 'standard'>('casual')
+  const difficultyRef = useRef<'casual' | 'standard'>('casual')
   const containerRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    difficultyRef.current = difficulty
+  }, [difficulty])
   
   const snakeRef = useRef<Point>({ x: CANVAS_WIDTH / 2, y: CANVAS_HEIGHT / 2 })
   const bodyRef = useRef<Point[]>([{ x: CANVAS_WIDTH / 2, y: CANVAS_HEIGHT / 2 }])
@@ -57,7 +62,6 @@ export default function PoseSnake2() {
     setScore(0)
     setGameOver(false)
     setGameStarted(false)
-    setShowInstructions(true)
     generateFood()
   }, [generateFood])
 
@@ -78,11 +82,6 @@ export default function PoseSnake2() {
   }
 
   const handlePoseDirection = useCallback((dir: Direction) => {
-    if (!gameStartedRef.current && dir !== 'idle') {
-      gameStartedRef.current = true
-      setGameStarted(true)
-      setShowInstructions(false)
-    }
     if (dir !== 'idle') {
       directionRef.current = directionToAngle(dir)
     }
@@ -105,11 +104,6 @@ export default function PoseSnake2() {
   }, [])
 
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
-    if (showInstructions && ['ArrowLeft', 'ArrowRight', 'a', 'd', 'A', 'D'].includes(e.key)) {
-      gameStartedRef.current = true
-      setGameStarted(true)
-      setShowInstructions(false)
-    }
     switch (e.key) {
       case 'ArrowLeft':
       case 'a':
@@ -122,7 +116,7 @@ export default function PoseSnake2() {
         directionRef.current = 0.3
         break
     }
-  }, [showInstructions])
+  }, [])
 
   useEffect(() => {
     window.addEventListener('keydown', handleKeyDown)
@@ -173,7 +167,9 @@ export default function PoseSnake2() {
       return
     }
 
-    if (timestamp - lastTimeRef.current >= GAME_SPEED) {
+    const step = difficultyRef.current === 'casual' ? STEP_SIZE * 0.75 : STEP_SIZE
+    const frame = difficultyRef.current === 'casual' ? GAME_SPEED * 1.5 : GAME_SPEED
+    if (timestamp - lastTimeRef.current >= frame) {
       lastTimeRef.current = timestamp
 
       if (controlMode === 'pose') {
@@ -188,8 +184,8 @@ export default function PoseSnake2() {
         }
       }
 
-      const dx = Math.cos(baseDirectionRef.current) * STEP_SIZE
-      const dy = Math.sin(baseDirectionRef.current) * STEP_SIZE
+      const dx = Math.cos(baseDirectionRef.current) * step
+      const dy = Math.sin(baseDirectionRef.current) * step
 
       snakeRef.current.x += dx
       snakeRef.current.y += dy
@@ -341,11 +337,35 @@ export default function PoseSnake2() {
             </div>
           )}
 
-          {!gameStarted && !gameOver && showInstructions && (
-            <div className="text-center text-slate-400 text-sm">
-              <p className="mb-2">举起左手向左转</p>
-              <p>举起右手向右转</p>
-            </div>
+          {!gameStarted && !gameOver && (
+            <GameStartPanel
+              icon="🐍"
+              title="PoseSnake 2 任意方向"
+              rules={[
+                '挥手连续转向（左手左转 / 右手右转）',
+                '蛇持续前进，穿墙从另一侧出现',
+                '吃食物变长；本模式无碰撞死亡',
+                '休闲模式速度降低 25%',
+              ]}
+              modes={[
+                { key: 'pose', label: '📷 体感', desc: '摄像头挥手控制方向', icon: '📷' },
+                { key: 'keyboard', label: '⌨️ 键盘', desc: 'A D / ← → 转向', icon: '⌨️' },
+              ]}
+              mode={controlMode}
+              onModeChange={(m) => setControlMode(m as 'pose' | 'keyboard')}
+              difficulty={{
+                value: difficulty,
+                onChange: (d) => setDifficulty(d as 'casual' | 'standard'),
+                options: [
+                  { key: 'casual', label: '🌿 休闲', desc: '速度降低 25%' },
+                  { key: 'standard', label: '⚡ 标准', desc: '原始速度' },
+                ],
+              }}
+              onStart={() => {
+                gameStartedRef.current = true
+                setGameStarted(true)
+              }}
+            />
           )}
 
           {gameOver && (
@@ -366,7 +386,6 @@ export default function PoseSnake2() {
                 onClick={() => {
                   gameStartedRef.current = true
                   setGameStarted(true)
-                  setShowInstructions(false)
                 }}
                 className="flex-1 px-6 py-3 bg-gradient-to-r from-primary-500 to-primary-600 text-white font-bold rounded-xl hover:from-primary-600 hover:to-primary-700 transition-all shadow-lg"
               >
@@ -397,20 +416,6 @@ export default function PoseSnake2() {
             className="border-2 border-slate-600 rounded-lg shadow-lg w-full h-full"
             style={{ maxWidth: 'calc(100vh - 120px)', maxHeight: 'calc(100vh - 120px)' }}
           />
-          
-          {showInstructions && (
-            <div className="mt-4 text-center text-slate-400 max-w-md">
-              <p className="text-lg font-semibold text-white mb-2">🎮 PoseSnake 2</p>
-              <p className="text-sm">
-                {controlMode === 'pose' 
-                  ? '💡 举起左手向左转，举起右手向右转' 
-                  : '💡 ← → 左右转向，蛇一直前进'}
-              </p>
-              <p className="text-xs text-slate-500 mt-2">
-                蛇从屏幕另一侧穿出，吃到食物得分
-              </p>
-            </div>
-          )}
         </div>
       </main>
     </Layout>

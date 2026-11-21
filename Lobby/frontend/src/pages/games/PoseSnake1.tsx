@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
-import { Header, Layout, Camera } from '../../components'
+import { Header, Layout, Camera, GameStartPanel } from '../../components'
 import { Direction } from '../../hooks/usePoseDetection'
 
 const GRID_SIZE = 25
@@ -18,11 +18,16 @@ export default function PoseSnake1() {
   const [controlMode, setControlMode] = useState<'pose' | 'keyboard'>('pose')
   const [gameStarted, setGameStarted] = useState(false)
   const [gameOver, setGameOver] = useState(false)
-  const [showInstructions, setShowInstructions] = useState(true)
   const [displayMode, setDisplayMode] = useState<'original' | 'drawing' | 'overlay'>('overlay')
   const [mirrored, setMirrored] = useState(true)
   const [splitRatio, setSplitRatio] = useState(25)
   const [isDragging, setIsDragging] = useState(false)
+  const [difficulty, setDifficulty] = useState<'casual' | 'standard'>('casual')
+  const difficultyRef = useRef<'casual' | 'standard'>('casual')
+
+  useEffect(() => {
+    difficultyRef.current = difficulty
+  }, [difficulty])
   
   const snakeRef = useRef<Point>({ x: Math.floor(GRID_SIZE / 2), y: Math.floor(GRID_SIZE / 2) })
   const bodyRef = useRef<Point[]>([{ x: Math.floor(GRID_SIZE / 2), y: Math.floor(GRID_SIZE / 2) }])
@@ -55,7 +60,6 @@ export default function PoseSnake1() {
     setScore(0)
     setGameOver(false)
     setGameStarted(false)
-    setShowInstructions(true)
     generateFood()
   }, [generateFood])
 
@@ -78,22 +82,12 @@ export default function PoseSnake1() {
   }
 
   const handlePoseDirection = useCallback((dir: Direction) => {
-    if (!gameStartedRef.current && dir !== 'idle') {
-      gameStartedRef.current = true
-      setGameStarted(true)
-      setShowInstructions(false)
-    }
     if (dir === 'left' || dir === 'right') {
       directionRef.current = directionToTurn(directionRef.current, dir)
     }
   }, [])
 
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
-    if (showInstructions && ['ArrowLeft', 'ArrowRight', 'a', 'd', 'A', 'D'].includes(e.key)) {
-      gameStartedRef.current = true
-      setGameStarted(true)
-      setShowInstructions(false)
-    }
     switch (e.key) {
       case 'ArrowLeft':
       case 'a':
@@ -106,7 +100,7 @@ export default function PoseSnake1() {
         directionRef.current = directionToTurn(directionRef.current, 'right')
         break
     }
-  }, [showInstructions])
+  }, [])
 
   useEffect(() => {
     window.addEventListener('keydown', handleKeyDown)
@@ -158,7 +152,8 @@ export default function PoseSnake1() {
       return
     }
 
-    if (timestamp - lastTimeRef.current >= GAME_SPEED) {
+    const speed = difficultyRef.current === 'casual' ? 260 : GAME_SPEED
+    if (timestamp - lastTimeRef.current >= speed) {
       lastTimeRef.current = timestamp
 
       const newHead = {
@@ -324,18 +319,6 @@ export default function PoseSnake1() {
           )}
 
           <div className="mt-auto flex gap-3">
-            {!gameStarted && !gameOver && (
-              <button
-                onClick={() => {
-                  gameStartedRef.current = true
-                  setGameStarted(true)
-                  setShowInstructions(false)
-                }}
-                className="flex-1 px-6 py-3 bg-gradient-to-r from-primary-500 to-primary-600 text-white font-bold rounded-xl hover:from-primary-600 hover:to-primary-700 transition-all shadow-lg"
-              >
-                开始游戏
-              </button>
-            )}
             {(gameStarted || gameOver) && (
               <button
                 onClick={resetGame}
@@ -361,14 +344,36 @@ export default function PoseSnake1() {
             style={{ maxWidth: 'calc(100vh - 120px)', maxHeight: 'calc(100vh - 120px)' }}
           />
           
-          {showInstructions && (
-            <div className="absolute bottom-8 left-1/2 transform -translate-x-1/2 text-center text-slate-400 max-w-md">
-              <p className="text-sm">
-                {controlMode === 'pose' 
-                  ? '💡 举起左手向左转，举起右手向右转' 
-                  : '💡 ← → 左右转向，蛇一直前进'}
-              </p>
-            </div>
+          {!gameStarted && !gameOver && (
+            <GameStartPanel
+              icon="🐍"
+              title="PoseSnake 四向"
+              rules={[
+                '左手挥手左转，右手挥手右转',
+                '吃食物得分；撞到自己 = 结束',
+                '墙壁可穿越（从另一侧出现）',
+                '休闲模式蛇速降低约 40%',
+              ]}
+              modes={[
+                { key: 'pose', label: '📷 体感', desc: '摄像头捕捉挥手转向', icon: '📷' },
+                { key: 'keyboard', label: '⌨️ 键盘', desc: '← → / A D 左右转向', icon: '⌨️' },
+              ]}
+              mode={controlMode}
+              onModeChange={(m) => setControlMode(m as 'pose' | 'keyboard')}
+              difficulty={{
+                value: difficulty,
+                onChange: (d) => setDifficulty(d as 'casual' | 'standard'),
+                options: [
+                  { key: 'casual', label: '🌿 休闲', desc: '蛇速降低约 40%，适合上手' },
+                  { key: 'standard', label: '⚡ 标准', desc: '原始速度' },
+                ],
+              }}
+              onStart={() => {
+                gameStartedRef.current = true
+                setGameStarted(true)
+              }}
+              startLabel="开始游戏"
+            />
           )}
         </div>
 

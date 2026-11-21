@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
-import { Header, Layout, Camera } from '../../components'
+import { Header, Layout, Camera, GameStartPanel } from '../../components'
 
 const GAME_WIDTH = 400
 const GAME_HEIGHT = 600
@@ -22,11 +22,17 @@ export default function PoseCars() {
   const [score, setScore] = useState('0:00')
   const [gameStarted, setGameStarted] = useState(false)
   const [gameOver, setGameOver] = useState(false)
-  const [showInstructions, setShowInstructions] = useState(true)
   const [displayMode, setDisplayMode] = useState<'original' | 'drawing' | 'overlay'>('overlay')
   const [mirrored, setMirrored] = useState(true)
   const [splitRatio, setSplitRatio] = useState(25)
   const [isDragging, setIsDragging] = useState(false)
+  const [difficulty, setDifficulty] = useState<'casual' | 'standard'>('casual')
+  const difficultyRef = useRef<'casual' | 'standard'>('casual')
+  const [controlMode, setControlMode] = useState<'pose' | 'keyboard'>('pose')
+
+  useEffect(() => {
+    difficultyRef.current = difficulty
+  }, [difficulty])
   const [, setSteerAngle] = useState(0)
   
   const playerCarRef = useRef<Car>({ x: GAME_WIDTH / 2, y: GAME_HEIGHT - 100, speed: 5 })
@@ -46,14 +52,12 @@ export default function PoseCars() {
     setScore('0:00')
     setGameOver(false)
     setGameStarted(false)
-    setShowInstructions(true)
     if (timerRef.current) clearInterval(timerRef.current)
     startTimeRef.current = 0
   }, [])
 
   const startGame = useCallback(() => {
     setGameStarted(true)
-    setShowInstructions(false)
     startTimeRef.current = Date.now()
     lastEnemySpawnRef.current = 0
     
@@ -195,13 +199,15 @@ export default function PoseCars() {
         playerCarRef.current.x = ROAD_RIGHT - CAR_WIDTH / 2
       }
 
-      if (timestamp - lastEnemySpawnRef.current > 800) {
+      const spawnGap = difficultyRef.current === 'casual' ? 1300 : 800
+      const speedScale = difficultyRef.current === 'casual' ? 0.6 : 1
+      if (timestamp - lastEnemySpawnRef.current > spawnGap) {
         const lane = Math.floor(Math.random() * 5)
         const x = ROAD_LEFT + LANE_WIDTH / 2 + lane * LANE_WIDTH
         enemyCarsRef.current.push({
           x,
           y: -CAR_HEIGHT,
-          speed: 3 + Math.random() * 3
+          speed: (3 + Math.random() * 3) * speedScale
         })
         lastEnemySpawnRef.current = timestamp
       }
@@ -234,6 +240,21 @@ export default function PoseCars() {
       if (gameLoopRef.current) cancelAnimationFrame(gameLoopRef.current)
     }
   }, [gameLoop])
+
+  const handleKeyDown = useCallback((e: KeyboardEvent) => {
+    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
+      steerAngleRef.current = -0.35
+    } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+      steerAngleRef.current = 0.35
+    } else if (e.key === ' ') {
+      steerAngleRef.current = 0
+    }
+  }, [])
+
+  useEffect(() => {
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [handleKeyDown])
 
   const handleMouseDown = useCallback((e: React.MouseEvent) => {
     e.preventDefault()
@@ -349,12 +370,33 @@ export default function PoseCars() {
             style={{ maxWidth: 'calc(100vh - 120px)', maxHeight: 'calc(100vh - 120px)' }}
           />
           
-          {showInstructions && !gameStarted && (
-            <div className="absolute bottom-8 left-1/2 transform -translate-x-1/2 text-center text-slate-400 max-w-md bg-black/50 p-4 rounded-xl">
-              <p className="text-sm mb-2">🎮 双手举起作为方向盘</p>
-              <p className="text-sm mb-2">✋ 两手交叉开始游戏</p>
-              <p className="text-sm">🏎️ 躲避对面来车</p>
-            </div>
+          {!gameStarted && (
+            <GameStartPanel
+              icon="🏎️"
+              title="Pose Cars"
+              rules={[
+                '双手举起当方向盘：倾斜手臂即转向',
+                '两手交叉：立即开始游戏',
+                '← → / A D 键盘同样可以转向',
+                '躲避对面来车，坚持越久分越高',
+              ]}
+              modes={[
+                { key: 'pose', label: '📷 体感', desc: '摄像头捕捉双手角度', icon: '📷' },
+                { key: 'keyboard', label: '⌨️ 键盘', desc: '← → / A D 转向', icon: '⌨️' },
+              ]}
+              mode={controlMode}
+              onModeChange={(m) => setControlMode(m as 'pose' | 'keyboard')}
+              difficulty={{
+                value: difficulty,
+                onChange: (d) => setDifficulty(d as 'casual' | 'standard'),
+                options: [
+                  { key: 'casual', label: '🌿 休闲', desc: '来车更少更慢' },
+                  { key: 'standard', label: '⚡ 标准', desc: '原始生成频率与车速' },
+                ],
+              }}
+              onStart={() => startGame()}
+              startLabel="开始游戏"
+            />
           )}
         </div>
 
