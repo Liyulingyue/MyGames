@@ -29,12 +29,20 @@ export default function Camera({
   const [cameraError, setCameraError] = useState<string | null>(null)
   const [, setVideoLoaded] = useState(false)
 
-  const { poseResult, isDetecting, hasPerson, error, canvasRef } = useMediaPipePose(
+  const { poseResult, isDetecting, hasPerson, error, canvasRef, engineRef } = useMediaPipePose(
     videoRef,
     onDirectionChange,
     enabled,
     onPoseResult
   )
+
+  // compact 模式下每秒刷新一次引擎耗时显示（推理耗时在 ref 里，避免高频 setState）
+  const [, setTick] = useState(0)
+  useEffect(() => {
+    if (!compact) return
+    const t = setInterval(() => setTick((x) => x + 1), 1000)
+    return () => clearInterval(t)
+  }, [compact])
 
   useEffect(() => {
     if (!enabled) {
@@ -159,7 +167,13 @@ export default function Camera({
             {directionLabels[poseResult.direction]}
           </span>
           <span className="text-[10px] font-extrabold text-gray-400">
-            {error ? '⚠️ 模型失败' : isDetecting ? 'MediaPipe' : '加载中…'}
+            {error
+              ? '⚠️ 模型失败'
+              : engineRef.current.delegate
+                ? `${engineRef.current.delegate}·${Math.round(engineRef.current.lastMs)}ms`
+                : isDetecting
+                  ? '加载中…'
+                  : '待机'}
           </span>
         </div>
       ) : (

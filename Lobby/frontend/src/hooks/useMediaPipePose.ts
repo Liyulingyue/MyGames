@@ -1,21 +1,18 @@
 /**
- * MediaPipe 姿态检测 Hook —— 迁移到 @mediapipe/tasks-vision（照抄 PingpongGame）。
+ * MediaPipe 姿态检测 Hook —— 推理运行在 Web Worker，主线程零阻塞。
  *
- * 关键差异（也是"为什么乒乓丝滑、我们卡"的答案）：
- * - 旧版 solutions API 纯 CPU WASM，pose.send() 阻塞主线程 30-80ms，rAF 一秒停摆 6-7 次；
- * - tasks-vision + delegate:'GPU' 把推理放到 GPU，主线程几乎零阻塞；
- * - 按视频帧去重（video.currentTime 没变就跳过），不浪费算力。
+ * 演进史（为什么走到这一步）：
+ * 1. 旧版 solutions API：CPU WASM，pose.send() 阻塞主线程 30-80ms —— 一秒卡 6-7 次；
+ * 2. tasks-vision GPU delegate（乒乓同款）：实测单次 detectForVideo 仍阻塞主线程 ~20ms，
+ *    30fps 检测 = 主线程每秒被冻住 ~600ms —— 依旧卡；
+ * 3. Web Worker：主线程只做 createImageBitmap（异步，不卡帧）+ transfer 零拷贝移交，
+ *    推理全在 Worker 里，即使回退 CPU 也与画面帧率无关 —— 真·丝滑。
  *
  * 输出契约不变：onDirectionChange（方向手势）/ onPoseResult（原始关键点，游戏自用）。
- * 骨架绘制本地实现，不再依赖 drawing_utils 全局脚本。
+ * engineRef 暴露 { delegate, lastMs } 供 PIP 显示健康度（GPU·8ms 之类）。
  */
 import { useEffect, useRef, useState, useCallback } from 'react'
-import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision'
 import { Direction } from './usePoseDetection'
-
-const WASM_PATH = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/wasm'
-const MODEL_PATH =
-  'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task'
 
 /** 检测最小间隔（ms）：摄像头一般 30fps，33ms 间隔即"每个新帧最多测一次" */
 const MIN_DETECT_INTERVAL = 33
@@ -43,6 +40,13 @@ interface PoseResult {
   hasPerson: boolean
   keypoints?: Array<{ x: number; y: number; name?: string }>
 }
+
+export interface EngineInfo {
+  delegate: 'GPU' | 'CPU' | null
+  lastMs: number
+}
+
+type RawLandmark = { x: number; y: number }
 
 function drawSkeleton(
   canvas: HTMLCanvasElement,
@@ -97,11 +101,24 @@ export function useMediaPipePose(
   const [isDetecting, setIsDetecting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const landmarkerRef = useRef<PoseLandmarker | null>(null)
+  /** 推理引擎健康度（ref：每帧更新不触发重渲染，由显示方按需读取） */
+  const engineRef = useRef<EngineInfo>({ delegate: null, lastMs: 0 })
+
+  // 回调 refs：父组件重渲染（内联箭头 props）不再重建检测循环
+  const onDirectionRef = useRef(onDirectionChange)
+  const onResultRef = useRef(onPoseResult)
+  useEffect(() => {
+    onDirectionRef.current = onDirectionChange
+    onResultRef.current = onPoseResult
+  }, [onDirectionChange, onPoseResult])
+
+  const workerRef = useRef<Worker | null>(null)
   const lastVideoTimeRef = useRef(-1)
-  const lastDirectionTimeRef = useRef(0)
+  const lastSendRef = useRef(0)
+  const inflightRef = useRef(false)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const lastArmStateRef = useRef<'left' | 'right' | 'idle'>('idle')
+  const lastDirectionTimeRef = useRef(0)
   const lastEmittedRef = useRef<{ direction: Direction; hasPerson: boolean }>({
     direction: 'idle',
     hasPerson: false,
@@ -111,182 +128,178 @@ export function useMediaPipePose(
     canvasRef.current = el
   }, [])
 
-  // 初始化：tasks-vision + GPU delegate（失败自动回退 CPU）
-  useEffect(() => {
-    if (!enabled) {
-      setIsDetecting(false)
-      if (landmarkerRef.current) {
-        landmarkerRef.current.close()
-        landmarkerRef.current = null
+  // 关键点 → 方向手势（全程 refs + 稳定 setState，一次创建永不重建）
+  const handleResults = useCallback((landmarks: Array<RawLandmark> | null) => {
+    if (!landmarks) {
+      // 状态去重：仅在变化时 setState（无变化不触发 React 渲染）
+      if (lastEmittedRef.current.hasPerson) {
+        lastEmittedRef.current = { direction: 'idle', hasPerson: false }
+        setPoseResult((prev) => ({ ...prev, hasPerson: false, direction: 'idle' }))
       }
-      setError(null)
+      onDirectionRef.current?.('idle')
+      onResultRef.current?.(false, null)
+      lastArmStateRef.current = 'idle'
       return
     }
 
-    let cancelled = false
-    async function init() {
-      try {
-        setError(null)
-        const fileset = await FilesetResolver.forVisionTasks(WASM_PATH)
-        if (cancelled) return
+    const named = landmarks.map((lm, idx) => ({ x: lm.x, y: lm.y, name: KEYPOINT_NAMES[idx] }))
+    const get = (name: string) => named.find((k) => k.name === name)
+    const leftShoulder = get('LEFT_SHOULDER')
+    const rightShoulder = get('RIGHT_SHOULDER')
+    const leftWrist = get('LEFT_WRIST')
+    const rightWrist = get('RIGHT_WRIST')
 
-        let landmarker: PoseLandmarker
-        try {
-          landmarker = await PoseLandmarker.createFromOptions(fileset, {
-            baseOptions: { modelAssetPath: MODEL_PATH, delegate: 'GPU' },
-            runningMode: 'VIDEO',
-            numPoses: 1,
-            minPoseDetectionConfidence: 0.5,
-            minPosePresenceConfidence: 0.5,
-            minTrackingConfidence: 0.5,
-          })
-        } catch {
-          // GPU delegate 失败（驱动/黑名单）→ CPU 回退
-          landmarker = await PoseLandmarker.createFromOptions(fileset, {
-            baseOptions: { modelAssetPath: MODEL_PATH, delegate: 'CPU' },
-            runningMode: 'VIDEO',
-            numPoses: 1,
-            minPoseDetectionConfidence: 0.5,
-            minPosePresenceConfidence: 0.5,
-            minTrackingConfidence: 0.5,
-          })
-        }
-        if (cancelled) {
-          landmarker.close()
-          return
-        }
+    let direction: Direction = 'idle'
+    if (leftShoulder && rightShoulder && leftWrist && rightWrist) {
+      const leftArmAngle = Math.atan2(leftWrist.y - leftShoulder.y, leftWrist.x - leftShoulder.x)
+      const rightArmAngle = Math.atan2(rightWrist.y - rightShoulder.y, rightWrist.x - rightShoulder.x)
+      const leftArmUp = leftArmAngle < -0.5
+      const rightArmUp = rightArmAngle < -0.5
+      const now = Date.now()
+      const cooldown = now - lastDirectionTimeRef.current < 500
 
-        landmarkerRef.current = landmarker
-        lastVideoTimeRef.current = -1
-        setIsDetecting(true)
-      } catch (err) {
-        if (!cancelled) {
-          console.error('MediaPipe init failed:', err)
-          setError('姿态模型加载失败，可切换键盘模式游玩')
+      if (leftArmUp && !rightArmUp && !cooldown) {
+        direction = 'left'
+        lastDirectionTimeRef.current = now
+        lastArmStateRef.current = 'left'
+      } else if (rightArmUp && !leftArmUp && !cooldown) {
+        direction = 'right'
+        lastDirectionTimeRef.current = now
+        lastArmStateRef.current = 'right'
+      } else if (!leftArmUp && !rightArmUp) {
+        lastArmStateRef.current = 'idle'
+        direction = 'forward'
+      } else {
+        direction =
+          lastArmStateRef.current === 'left' ? 'left'
+            : lastArmStateRef.current === 'right' ? 'right'
+            : 'forward'
+      }
+    } else {
+      lastArmStateRef.current = 'idle'
+    }
+
+    // 状态去重：direction/hasPerson 变化才 setState；landmarks 经 onPoseResult 每帧直达
+    if (lastEmittedRef.current.direction !== direction || !lastEmittedRef.current.hasPerson) {
+      lastEmittedRef.current = { direction, hasPerson: true }
+      setPoseResult({
+        direction,
+        timestamp: Date.now(),
+        hasPerson: true,
+        keypoints: named,
+      })
+    }
+
+    onDirectionRef.current?.(direction)
+    onResultRef.current?.(true, named)
+  }, [])
+
+  // Worker 消息处理（handleResults 稳定 → 本回调也稳定）
+  const handleWorkerMessage = useCallback((e: MessageEvent) => {
+    const msg = e.data as {
+      type: string
+      delegate?: 'GPU' | 'CPU'
+      landmarks?: Array<RawLandmark> | null
+      ms?: number
+      message?: string
+    }
+    if (msg.type === 'ready') {
+      engineRef.current.delegate = msg.delegate ?? null
+      setIsDetecting(true)
+      setError(null)
+      return
+    }
+    if (msg.type === 'error') {
+      console.error('pose worker:', msg.message)
+      setError('姿态模型加载失败，可切换键盘模式游玩')
+      return
+    }
+    if (msg.type === 'result') {
+      engineRef.current.lastMs = msg.ms ?? 0
+      const video = videoRef.current
+      const canvas = canvasRef.current
+      if (canvas && video) {
+        if (msg.landmarks) {
+          drawSkeleton(canvas, video.videoWidth || 640, video.videoHeight || 480, msg.landmarks)
+        } else {
+          const ctx = canvas.getContext('2d')
+          ctx?.clearRect(0, 0, canvas.width, canvas.height)
         }
       }
+      handleResults(msg.landmarks ?? null)
     }
-    void init()
+  }, [handleResults, videoRef])
+
+  // 生命周期：Worker 创建/销毁
+  useEffect(() => {
+    if (!enabled) {
+      setIsDetecting(false)
+      setError(null)
+      engineRef.current = { delegate: null, lastMs: 0 }
+      if (workerRef.current) {
+        workerRef.current.terminate()
+        workerRef.current = null
+      }
+      return
+    }
+
+    let worker: Worker
+    try {
+      worker = new Worker(new URL('../workers/poseWorker.ts', import.meta.url), { type: 'module' })
+    } catch {
+      setError('当前浏览器不支持姿态检测 Worker，请切换键盘模式游玩')
+      return
+    }
+    worker.onmessage = handleWorkerMessage
+    worker.onerror = () => setError('姿态检测 Worker 启动失败，请切换键盘模式游玩')
+    workerRef.current = worker
+    lastVideoTimeRef.current = -1
+    worker.postMessage({ type: 'init' })
 
     return () => {
-      cancelled = true
-      if (landmarkerRef.current) {
-        landmarkerRef.current.close()
-        landmarkerRef.current = null
-      }
+      worker.terminate()
+      workerRef.current = null
+      inflightRef.current = false
     }
-  }, [enabled])
+  }, [enabled, handleWorkerMessage])
 
-  // 检测循环：按视频帧去重 + 最小间隔；GPU 推理不阻塞主线程
+  // 帧采集循环：只做"挑新帧 + 异步取 ImageBitmap + transfer"，零推理零阻塞
   useEffect(() => {
     if (!enabled) return
     let raf = 0
-    let lastSend = 0
 
-    function handleResults(landmarks: Array<{ x: number; y: number }> | null) {
-      if (!landmarks) {
-        // 状态去重：仅在变化时 setState（无变化不触发 React 渲染）
-        if (lastEmittedRef.current.hasPerson) {
-          lastEmittedRef.current = { direction: 'idle', hasPerson: false }
-          setPoseResult((prev) => ({ ...prev, hasPerson: false, direction: 'idle' }))
-        }
-        onDirectionChange?.('idle')
-        onPoseResult?.(false, null)
-        lastArmStateRef.current = 'idle'
-        return
-      }
-
-      const named = landmarks.map((lm, idx) => ({ x: lm.x, y: lm.y, name: KEYPOINT_NAMES[idx] }))
-      const get = (name: string) => named.find((k) => k.name === name)
-      const leftShoulder = get('LEFT_SHOULDER')
-      const rightShoulder = get('RIGHT_SHOULDER')
-      const leftWrist = get('LEFT_WRIST')
-      const rightWrist = get('RIGHT_WRIST')
-
-      let direction: Direction = 'idle'
-      if (leftShoulder && rightShoulder && leftWrist && rightWrist) {
-        const leftArmAngle = Math.atan2(
-          leftWrist.y - leftShoulder.y,
-          leftWrist.x - leftShoulder.x
-        )
-        const rightArmAngle = Math.atan2(
-          rightWrist.y - rightShoulder.y,
-          rightWrist.x - rightShoulder.x
-        )
-        const leftArmUp = leftArmAngle < -0.5
-        const rightArmUp = rightArmAngle < -0.5
-        const now = Date.now()
-        const cooldown = now - lastDirectionTimeRef.current < 500
-
-        if (leftArmUp && !rightArmUp && !cooldown) {
-          direction = 'left'
-          lastDirectionTimeRef.current = now
-          lastArmStateRef.current = 'left'
-        } else if (rightArmUp && !leftArmUp && !cooldown) {
-          direction = 'right'
-          lastDirectionTimeRef.current = now
-          lastArmStateRef.current = 'right'
-        } else if (!leftArmUp && !rightArmUp) {
-          lastArmStateRef.current = 'idle'
-          direction = 'forward'
-        } else {
-          direction =
-            lastArmStateRef.current === 'left' ? 'left'
-              : lastArmStateRef.current === 'right' ? 'right'
-              : 'forward'
-        }
-      } else {
-        lastArmStateRef.current = 'idle'
-      }
-
-      // 状态去重：direction/hasPerson 变化才 setState；landmarks 经 onPoseResult 每帧直达
-      if (lastEmittedRef.current.direction !== direction || !lastEmittedRef.current.hasPerson) {
-        lastEmittedRef.current = { direction, hasPerson: true }
-        setPoseResult({
-          direction,
-          timestamp: Date.now(),
-          hasPerson: true,
-          keypoints: named,
+    function grabFrame(video: HTMLVideoElement) {
+      inflightRef.current = true
+      createImageBitmap(video)
+        .then((bitmap) => {
+          const worker = workerRef.current
+          if (worker) {
+            worker.postMessage({ type: 'detect', bitmap, ts: performance.now() }, [bitmap])
+          } else {
+            bitmap.close()
+          }
         })
-      }
-
-      onDirectionChange?.(direction)
-      onPoseResult?.(true, named)
+        .catch(() => {})
+        .finally(() => {
+          inflightRef.current = false
+        })
     }
 
     function loop(now: number) {
       raf = requestAnimationFrame(loop)
-      const landmarker = landmarkerRef.current
       const video = videoRef.current
-      if (!landmarker || !video || video.readyState < 2) return
-      if (now - lastSend < MIN_DETECT_INTERVAL) return
+      if (!video || video.readyState < 2 || !workerRef.current) return
+      if (inflightRef.current) return
+      if (now - lastSendRef.current < MIN_DETECT_INTERVAL) return
       if (video.currentTime === lastVideoTimeRef.current) return // 没有新帧
-      lastSend = now
+      lastSendRef.current = now
       lastVideoTimeRef.current = video.currentTime
-
-      try {
-        const result = landmarker.detectForVideo(video, performance.now())
-        const landmarks = result.landmarks?.[0] ?? null
-
-        const canvas = canvasRef.current
-        if (canvas) {
-          if (landmarks) {
-            drawSkeleton(canvas, video.videoWidth || 640, video.videoHeight || 480, landmarks)
-          } else {
-            const ctx = canvas.getContext('2d')
-            ctx?.clearRect(0, 0, canvas.width, canvas.height)
-          }
-        }
-
-        handleResults(landmarks)
-      } catch {
-        // 单帧检测失败不致命，下一帧继续
-      }
+      grabFrame(video)
     }
 
     raf = requestAnimationFrame(loop)
     return () => cancelAnimationFrame(raf)
-  }, [enabled, onDirectionChange, onPoseResult, videoRef])
+  }, [enabled, videoRef])
 
   return {
     poseResult,
@@ -294,5 +307,6 @@ export function useMediaPipePose(
     hasPerson: poseResult.hasPerson,
     error,
     canvasRef: setCanvasRef,
+    engineRef,
   }
 }
