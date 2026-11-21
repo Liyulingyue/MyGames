@@ -74,7 +74,8 @@ export default function PoseSnake3D() {
   const cameraRef = useRef<import('three').PerspectiveCamera | null>(null)
   const sceneRef = useRef<import('three').Scene | null>(null)
   const headRef = useRef<import('three').Group | null>(null)
-  const bodyRef = useRef<import('three').Mesh[]>([])
+  const bodyTubeRef = useRef<import('three').Mesh | null>(null)
+  const threeRef = useRef<typeof import('three') | null>(null)
   const foodsRef = useRef<FoodSlot[]>([])
 
   // ================= 3D 场景构建 =================
@@ -147,17 +148,10 @@ export default function PoseSnake3D() {
       }
       scene.add(head)
 
-      // 身体节（对象池，半径渐细）
-      const body: import('three').Mesh[] = []
-      for (let i = 0; i < MAX_BODY; i++) {
-        const r = Math.max(0.45, 0.8 - (i / MAX_BODY) * 0.38)
-        const geo = new THREE.SphereGeometry(r, 16, 12)
-        const mesh = new THREE.Mesh(geo, lam(C.snake))
-        mesh.add(outline(geo))
-        mesh.visible = false
-        scene.add(mesh)
-        body.push(mesh)
-      }
+      // 身体：沿路径样条的连续圆管（每帧重建几何，不再是粒子串）
+      const tube = new THREE.Mesh(new THREE.BufferGeometry(), lam(C.snake))
+      tube.visible = false
+      scene.add(tube)
 
       // 发光果实
       const foods: FoodSlot[] = []
@@ -174,7 +168,8 @@ export default function PoseSnake3D() {
       cameraRef.current = camera
       sceneRef.current = scene
       headRef.current = head
-      bodyRef.current = body
+      bodyTubeRef.current = tube
+      threeRef.current = THREE
       foodsRef.current = foods
 
       const onResize = () => {
@@ -284,13 +279,16 @@ export default function PoseSnake3D() {
     if (!scene) return
     clockRef.current += dt
 
-    // 待机时蛇在场里慢速遛弯（开始面板背后是活的）
+    // 待机时蛇在场里慢速遛弯（开始面板背后是活的），路径照常记录供圆管采样
     if (!gameStartedRef.current || gameOverRef.current) {
       headingRef.current += Math.sin(clockRef.current * 0.5) * 0.01
       const fx = Math.sin(headingRef.current)
       const fz = Math.cos(headingRef.current)
       posXRef.current = Math.max(-ARENA_HALF + 6, Math.min(ARENA_HALF - 6, posXRef.current + fx * 4 * dt))
       posZRef.current = Math.max(-ARENA_HALF + 6, Math.min(ARENA_HALF - 6, posZRef.current + fz * 4 * dt))
+      const idlePath = pathRef.current
+      idlePath.unshift({ x: posXRef.current, z: posZRef.current })
+      if (idlePath.length > 400) idlePath.length = 400
       return
     }
 
@@ -369,20 +367,34 @@ export default function PoseSnake3D() {
     head.position.set(hx, 0.95, hz)
     head.rotation.y = heading
 
-    // 身体节：沿路径历史采样
+    // 身体：路径历史 → CatmullRom 样条 → 连续圆管（每帧重建几何）
     const path = pathRef.current
     const playing = gameStartedRef.current && !gameOverRef.current
     const bodyCount = playing ? Math.min(START_BODY + scoreRef.current * 2, MAX_BODY) : Math.min(START_BODY, MAX_BODY)
     const stepDist = (casual ? 7 : 11) * (STEP_MS / 1000)
-    for (let i = 0; i < bodyRef.current.length; i++) {
-      const mesh = bodyRef.current[i]
-      if (i >= bodyCount || !path.length) {
-        mesh.visible = false
-        continue
+    const T = threeRef.current
+    const tube = bodyTubeRef.current
+    if (T && tube) {
+      if (path.length >= 3) {
+        const bodyLen = bodyCount * SPACING
+        const maxIdx = Math.min(path.length - 1, Math.ceil((bodyLen + 1.4) / stepDist))
+        const pts: import('three').Vector3[] = []
+        for (let i = 0; i <= maxIdx; i += 2) {
+          const p = path[i]
+          pts.push(new T.Vector3(p.x, 0.8, p.z))
+        }
+        if (pts.length >= 2) {
+          const curve = new T.CatmullRomCurve3(pts)
+          const segs = Math.min(120, Math.max(16, pts.length * 2))
+          tube.geometry.dispose()
+          tube.geometry = new T.TubeGeometry(curve, segs, 0.78, 10, false)
+          tube.visible = true
+        } else {
+          tube.visible = false
+        }
+      } else {
+        tube.visible = false
       }
-      const p = path[Math.min(path.length - 1, Math.round((i * SPACING) / stepDist))]
-      mesh.visible = true
-      mesh.position.set(p.x, Math.max(0.5, 0.8 - (i / MAX_BODY) * 0.35), p.z)
     }
 
     // 果实：悬浮旋转
@@ -423,10 +435,14 @@ export default function PoseSnake3D() {
         ctx.fill()
       }
       ctx.fillStyle = '#22c55e'
-      for (const mesh of bodyRef.current) {
-        if (!mesh.visible) continue
-        const [mx, my] = toMap(mesh.position.x, mesh.position.z)
-        ctx.fillRect(mx - 1.5, my - 1.5, 3, 3)
+      {
+        const bodyLen = (playing ? Math.min(START_BODY + scoreRef.current * 2, MAX_BODY) : START_BODY) * SPACING
+        const maxIdx = Math.min(path.length - 1, Math.ceil(bodyLen / stepDist))
+        for (let i = 0; i <= maxIdx; i += 4) {
+          const p = path[i]
+          const [mx, my] = toMap(p.x, p.z)
+          ctx.fillRect(mx - 1.5, my - 1.5, 3, 3)
+        }
       }
       const [hx2, hz2] = toMap(hx, hz)
       ctx.fillStyle = '#e8a33d'
