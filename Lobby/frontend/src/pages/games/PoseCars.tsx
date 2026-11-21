@@ -628,6 +628,7 @@ export default function PoseCars() {
       getStepMs: () => 1000 / 60,
       update: () => update(1000 / 60 / 1000),
       render,
+      maxCatchUpSteps: 5, // 卡顿后温和追帧（最多 83ms），避免'突然加速'的观感
     })
   }, [update, render])
 

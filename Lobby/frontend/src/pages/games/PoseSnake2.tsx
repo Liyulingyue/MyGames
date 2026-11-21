@@ -118,6 +118,7 @@ export default function PoseSnake3D() {
   const headRef = useRef<import('three').Group | null>(null)
   const bodyTubeRef = useRef<import('three').Mesh | null>(null)
   const threeRef = useRef<typeof import('three') | null>(null)
+  const tubeFrameRef = useRef(0)
   const foodsRef = useRef<FoodSlot[]>([])
 
   // ================= 3D 场景构建 =================
@@ -701,13 +702,16 @@ export default function PoseSnake3D() {
     head.position.set(hx, 0.95, hz)
     head.rotation.y = heading
 
-    // 身体：路径历史 → CatmullRom 样条 → 连续圆管（每帧重建几何）
+    // 身体：路径历史 → CatmullRom 样条 → 连续圆管（几何 30Hz 重建，
+    // 砍半 GC 压力；蛇头球 60fps 移动，视觉无感）
     const path = pathRef.current
     const playing = gameStartedRef.current && !gameOverRef.current
     const bodyCount = playing ? Math.min(START_BODY + scoreRef.current * 2, MAX_BODY) : Math.min(START_BODY, MAX_BODY)
     const stepDist = (casual ? 7 : 11) * (STEP_MS / 1000)
     const T = threeRef.current
     const tube = bodyTubeRef.current
+    tubeFrameRef.current += 1
+    const rebuildTube = tubeFrameRef.current % 2 === 0
     if (T && tube) {
       if (path.length >= 3) {
         const bodyLen = bodyCount * SPACING
@@ -717,7 +721,8 @@ export default function PoseSnake3D() {
           const p = path[i]
           pts.push(new T.Vector3(p.x, 0.8, p.z))
         }
-        if (pts.length >= 2) {
+        tube.visible = pts.length >= 2
+        if (pts.length >= 2 && rebuildTube) {
           const curve = new T.CatmullRomCurve3(pts)
           const segs = Math.min(120, Math.max(16, pts.length * 2))
           const RADIAL = 10
@@ -743,17 +748,15 @@ export default function PoseSnake3D() {
           pos.needsUpdate = true
           tube.geometry.dispose()
           tube.geometry = geo
-          tube.visible = true
-        } else {
-          tube.visible = false
         }
       } else {
         tube.visible = false
       }
     }
 
-    // —— 联机：远端蛇圆管（主机=本地积分轨迹；客机=快照轨迹）——
+    // —— 联机：远端蛇圆管（主机=本地积分轨迹；客机=快照轨迹；15Hz 重建节拍）——
     if (T) {
+      const rebuildRemote = tubeFrameRef.current % 4 === 0
       for (const [id, rs] of remoteSnakesRef.current) {
         let mesh = tubePoolRef.current.get(id)
         if (!mesh) {
@@ -767,12 +770,14 @@ export default function PoseSnake3D() {
           mat.color.setHex(MP_COLORWAY[rs.colorIdx % MP_COLORWAY.length])
         }
         if (rs.path.length >= 2) {
-          const pts = rs.path.filter((_, i) => i % 2 === 0).map((p) => new T.Vector3(p.x, 0.8, p.z))
-          const curve = new T.CatmullRomCurve3(pts)
-          const segs = Math.min(80, Math.max(10, pts.length * 2))
-          mesh.geometry.dispose()
-          mesh.geometry = new T.TubeGeometry(curve, segs, 0.72, 8, false)
           mesh.visible = true
+          if (rebuildRemote) {
+            const pts = rs.path.filter((_, i) => i % 2 === 0).map((p) => new T.Vector3(p.x, 0.8, p.z))
+            const curve = new T.CatmullRomCurve3(pts)
+            const segs = Math.min(80, Math.max(10, pts.length * 2))
+            mesh.geometry.dispose()
+            mesh.geometry = new T.TubeGeometry(curve, segs, 0.72, 8, false)
+          }
         } else {
           mesh.visible = false
         }
@@ -858,12 +863,13 @@ export default function PoseSnake3D() {
     }
   }, [])
 
-  // 固定步长主循环（乒乓同款）
+  // 固定步长主循环（乒乓同款）；卡顿后温和追帧，避免'突然加速'的观感
   useEffect(() => {
     return startGameLoop({
       getStepMs: () => STEP_MS,
       update: () => update(STEP_MS / 1000),
       render,
+      maxCatchUpSteps: 5,
     })
   }, [update, render])
 
