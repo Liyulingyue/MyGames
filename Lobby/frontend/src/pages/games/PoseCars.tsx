@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
-import { Header, Layout, Camera, GameStartPanel } from '../../components'
+import { Camera, GameStartPanel, GameDock } from '../../components'
 import { startGameLoop } from '../../utils/gameLoop'
 import { sfx } from '../../utils/sfx'
 
@@ -83,6 +83,7 @@ export default function PoseCars() {
   const timeLabelRef = useRef('0:00')
   const gameStartedRef = useRef(false)
   const gameOverRef = useRef(false)
+  const lastKeyRef = useRef(0)
 
   // —— Three.js refs（动态 import 后填充）——
   const rendererRef = useRef<import('three').WebGLRenderer | null>(null)
@@ -304,6 +305,8 @@ export default function PoseCars() {
   }, [])
 
   const handlePoseResult = useCallback((hasPerson: boolean, landmarks: any[] | null) => {
+    // 键盘优先：刚用键盘转过向时，暂时忽略姿态结果（800ms 后体感接管）
+    if (Date.now() - lastKeyRef.current < 800) return
     if (!hasPerson || !landmarks || landmarks.length < 17) {
       steerTargetRef.current = 0
       return
@@ -451,6 +454,7 @@ export default function PoseCars() {
   }, [update, render])
 
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
+    lastKeyRef.current = Date.now()
     if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
       steerTargetRef.current = -0.35
     } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
@@ -476,10 +480,10 @@ export default function PoseCars() {
   }, [handleKeyDown, handleKeyUp])
 
   return (
-    <Layout>
-      <Header title="🏎️ Pose Cars 3D" showBack />
+    <>
+      <GameDock title="🏎️ Pose Cars 3D" />
 
-      <main className="relative h-[calc(100vh-72px)] w-full overflow-hidden bg-[var(--paper)]">
+      <main className="relative h-screen w-full overflow-hidden bg-[var(--paper)]">
         {/* 3D 舞台：全屏通栏 */}
         <div ref={mountRef} className="absolute inset-0" />
 
@@ -487,23 +491,6 @@ export default function PoseCars() {
         <div className="absolute top-3 left-4 z-20 px-4 py-2 rounded-xl border-2 border-[var(--ink)] bg-white shadow-[3px_3px_0_var(--ink)]">
           <p className="text-[10px] text-gray-500 font-extrabold tracking-widest">TIME</p>
           <p className="text-xl font-extrabold font-mono leading-tight">{score}</p>
-        </div>
-
-        {/* 控制模式切换 */}
-        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex gap-2">
-          {([['pose', '📷 体感'], ['keyboard', '⌨️ 键盘']] as const).map(([k, label]) => (
-            <button
-              key={k}
-              onClick={() => setControlMode(k)}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold border-2 border-[var(--ink)] transition-all ${
-                controlMode === k
-                  ? 'bg-[var(--ink)] text-white shadow-[2px_2px_0_rgba(20,20,20,0.3)]'
-                  : 'bg-white text-gray-600 hover:translate-y-[-1px]'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
         </div>
 
         {/* PIP 摄像头 */}
@@ -571,6 +558,6 @@ export default function PoseCars() {
           </div>
         )}
       </main>
-    </Layout>
+    </>
   )
 }
