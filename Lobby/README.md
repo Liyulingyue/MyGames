@@ -138,7 +138,7 @@ client.sendState({ tick: 42, ball: {...} })       // 快照广播（权威主机
 ```
 
 或直接用 zustand 工厂：`createLobbyStore()` → `useGameStore`。
-（参考实现 SnakeArena 已随内置游戏精简移除，完整代码见 git 历史）
+游戏内参考实现：**PoseSnake 3D**（`games/kit/multiplayer.ts` 会话层 + `PoseSnake2.tsx` —— 主机权威、快照 15Hz、转向输入上行，开局面板勾选联机即走大厅房间）
 
 ### 路线 B：外部独立游戏（iframe 嵌入契约，PingpongGame 走这条）
 
@@ -183,8 +183,8 @@ client.sendState({ tick: 42, ball: {...} })       // 快照广播（权威主机
 - [x] game-sdk 收敛为唯一 WS 客户端（三份重复实现已合一）
 - [x] portal 唯一入口（删除 apps/portal 重复入口，根 Vite :5178 即门户）
 - [x] 成绩上报：`POST /api/scores` + `GET /api/leaderboard`（内存版，重启即清；持久化待 docker-compose 阶段）
-- [x] **SnakeArena（内置参考游戏，已移除）**：曾为 2-4 人主机权威联机 + 主机掉线无缝迁移 + 排行榜
-      的参考答案（纯逻辑 sim 可搬服务端）；游戏墙精简时下架，代码保留在 git 历史，SDK/房间基建仍可用
+- [x] **多人联机参考实现：PoseSnake 3D**：多条蛇同场（主机权威 + 花名册顺序自动迁移主机），
+      走 @lobby/game-sdk 进房（匹配/房间列表 ?room= 直连两路）；旧 SnakeArena 代码在 git 历史
 - [x] 大厅暗色街机主题 + 实时房间一键加入（`join_room` 协议 + `?room=` 参数，E2E 已验证）
 - [x] 亮色 4399 风首页（分类筛选 + 紧凑瓦片墙 + 侧栏）与游戏详情页（`/game/:id`）
 - [x] 账号系统：注册/登录/会话（SQLite + argon2），成绩持久化入库并关联账号

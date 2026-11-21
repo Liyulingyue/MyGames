@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { GameDock } from '../../components'
-import { Camera, GameStartPanel, startGameLoop, sfx } from '../../games/kit'
+import { Camera, GameStartPanel, createMpSession, startGameLoop, sfx, type MpSession } from '../../games/kit'
 import { SettingsRow, SettingsSlider, SettingsSeg, SettingsToggle } from './settings-ui'
 
 /**
@@ -29,6 +29,8 @@ const C = {
   food: 0xc94f4f,
   foodGlow: 0x5a1208,
 }
+/** 联机蛇配色（0 号留给本机绿蛇，远端从 1 号起） */
+const MP_COLORWAY = [0x4ade80, 0x5b54d6, 0xe8a33d, 0x4e9d8c, 0x8a7aa8]
 
 interface PathPoint {
   x: number
@@ -75,6 +77,31 @@ export default function PoseSnake3D() {
   useEffect(() => {
     camHeightRef.current = camHeight
   }, [camHeight])
+
+  // —— 联机（主机权威：主机模拟全场，快照 15Hz 下行；对端输入上行）——
+  const [mpEnabled, setMpEnabled] = useState(false)
+  const [mpStatus, setMpStatus] = useState<'idle' | 'connecting' | 'matched' | 'error'>('idle')
+  const [mpRoom, setMpRoom] = useState<string | null>(null)
+  const [mpCount, setMpCount] = useState(0)
+  const [iAmHost, setIAmHost] = useState(false)
+  const mpRef = useRef<MpSession | null>(null)
+  const isHostRef = useRef(false)
+  const myNameRef = useRef('玩家')
+  const inputTxRef = useRef(0)
+  const snapTxRef = useRef(0)
+  /** 远端蛇（非本机玩家）：id → 主机权威状态 */
+  const remoteSnakesRef = useRef<Map<string, {
+    name: string
+    x: number
+    z: number
+    heading: number
+    path: PathPoint[]
+    score: number
+    len: number
+    colorIdx: number
+    inputSteer: number
+  }>>(new Map())
+  const tubePoolRef = useRef<Map<string, import('three').Mesh>>(new Map())
 
   // —— Three.js refs ——
   const rendererRef = useRef<import('three').WebGLRenderer | null>(null)
@@ -252,6 +279,106 @@ export default function PoseSnake3D() {
     setGameStarted(false)
   }, [])
 
+  // —— 联机会话：?room= 直连大厅房间，否则走匹配 ——
+  const startMp = useCallback(() => {
+    if (mpRef.current) return
+    setMpStatus('connecting')
+    const params = new URLSearchParams(window.location.search)
+    myNameRef.current = params.get('player') || '玩家'
+    const mp = createMpSession({
+      gameId: 'pose-snake-2',
+      playerName: myNameRef.current,
+      roomId: params.get('room'),
+      maxPlayers: 4,
+    })
+    mpRef.current = mp
+
+    mp.onMatched((roomId) => {
+      setMpRoom(roomId)
+      setMpStatus('matched')
+    })
+    mp.onPeers((players, host) => {
+      isHostRef.current = host
+      setIAmHost(host)
+      setMpCount(players.length)
+      // 同步远端蛇花名册：新玩家建槽，离开玩家移除
+      const me = mp.myId()
+      const nextMap = remoteSnakesRef.current
+      const rebuilt = new Map<string, {
+        name: string; x: number; z: number; heading: number
+        path: PathPoint[]; score: number; len: number
+        colorIdx: number; inputSteer: number
+      }>()
+      for (const p of players) {
+        if (p.id === me) continue
+        const prev = nextMap.get(p.id)
+        rebuilt.set(p.id, prev ?? {
+          name: p.name,
+          x: (Math.random() * 2 - 1) * 10,
+          z: (Math.random() * 2 - 1) * 10,
+          heading: Math.random() * Math.PI * 2,
+          path: [],
+          score: 0,
+          len: START_BODY,
+          colorIdx: ((players.findIndex((q) => q.id === p.id) + 1) % MP_COLORWAY.length),
+          inputSteer: 0,
+        })
+      }
+      remoteSnakesRef.current = rebuilt
+    })
+    mp.onInput((from, payload) => {
+      const rs = remoteSnakesRef.current.get(from)
+      if (rs && payload?.t === 'steer') rs.inputSteer = Math.max(-0.35, Math.min(0.35, Number(payload.v) || 0))
+    })
+    mp.onSnapshot((snap) => {
+      // 非主机：应用主机快照（远端蛇 + 果实 + 自己的分数）
+      if (isHostRef.current) return
+      const me = mpRef.current?.myId()
+      const rebuilt = new Map<string, {
+        name: string; x: number; z: number; heading: number
+        path: PathPoint[]; score: number; len: number
+        colorIdx: number; inputSteer: number
+      }>()
+      for (const s of snap.snakes ?? []) {
+        if (s.id === me) {
+          if (s.score !== scoreRef.current) { scoreRef.current = s.score; setScore(s.score) }
+          continue
+        }
+        const prev = remoteSnakesRef.current.get(s.id)
+        const path: PathPoint[] = []
+        const trail: number[] = s.trail ?? []
+        for (let i = 0; i + 1 < trail.length; i += 2) path.push({ x: trail[i], z: trail[i + 1] })
+        rebuilt.set(s.id, {
+          name: s.name, x: s.x, z: s.z, heading: s.h,
+          path, score: s.score, len: s.len,
+          colorIdx: s.colorIdx ?? 1, inputSteer: prev?.inputSteer ?? 0,
+        })
+      }
+      remoteSnakesRef.current = rebuilt
+      const foods = snap.foods ?? []
+      foodsRef.current.forEach((f, i) => {
+        const fd = foods[i]
+        if (fd) { f.x = fd.x; f.z = fd.z }
+      })
+    })
+    mp.onStatus((connected) => {
+      if (!connected) setMpStatus((s) => (s === 'matched' ? 'error' : s))
+    })
+  }, [])
+
+  // 卸载时断开联机会话
+  useEffect(() => {
+    return () => {
+      mpRef.current?.dispose()
+      mpRef.current = null
+    }
+  }, [])
+
+  // ?room= 直连：自动勾选联机
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('room')) setMpEnabled(true)
+  }, [])
+
   const handlePoseResult = useCallback((hasPerson: boolean, landmarks: any[] | null) => {
     // 键盘优先：刚用键盘转过向时，暂时忽略姿态结果（800ms 后体感接管）
     if (Date.now() - lastKeyRef.current < 800) return
@@ -316,6 +443,89 @@ export default function PoseSnake3D() {
     path.unshift({ x: posXRef.current, z: posZRef.current })
     const maxHistory = Math.ceil((MAX_BODY * SPACING) / (speed * dt)) + 20
     if (path.length > maxHistory) path.length = maxHistory
+
+    // —— 联机模式：撞墙原地重生、主机权威模拟全场、快照/输入收发 ——
+    const mp = mpRef.current
+    if (mp) {
+      // 撞墙原地重生（联机不结束）
+      if (Math.abs(posXRef.current) > ARENA_HALF - 1.2 || Math.abs(posZRef.current) > ARENA_HALF - 1.2) {
+        headingRef.current = Math.PI + (Math.random() - 0.5)
+        posXRef.current = (Math.random() * 2 - 1) * 8
+        posZRef.current = (Math.random() * 2 - 1) * 8
+        path.length = 0
+      }
+
+      if (isHostRef.current) {
+        // 主机：积分远端蛇（按其上行输入）
+        for (const rs of remoteSnakesRef.current.values()) {
+          rs.heading -= rs.inputSteer * turnRate * dt
+          rs.x += Math.sin(rs.heading) * speed * dt
+          rs.z += Math.cos(rs.heading) * speed * dt
+          rs.path.unshift({ x: rs.x, z: rs.z })
+          if (rs.path.length > 400) rs.path.length = 400
+          if (Math.abs(rs.x) > ARENA_HALF - 1.2 || Math.abs(rs.z) > ARENA_HALF - 1.2) {
+            rs.heading = Math.random() * Math.PI * 2
+            rs.x = (Math.random() * 2 - 1) * 8
+            rs.z = (Math.random() * 2 - 1) * 8
+            rs.path.length = 0
+          }
+        }
+        // 主机：全场吃果实判定（我的蛇 + 远端蛇）
+        for (const f of foodsRef.current) {
+          if (Math.hypot(f.x - posXRef.current, f.z - posZRef.current) < 1.6) {
+            scoreRef.current += 1
+            setScore(scoreRef.current)
+            sfx.eat()
+            spawnFood(f)
+          }
+          for (const rs of remoteSnakesRef.current.values()) {
+            if (Math.hypot(f.x - rs.x, f.z - rs.z) < 1.6) {
+              rs.score += 1
+              spawnFood(f)
+            }
+          }
+        }
+        // 快照下行 15Hz：所有蛇（粗路径）+ 果实
+        snapTxRef.current += dt * 1000
+        if (snapTxRef.current >= 66) {
+          snapTxRef.current = 0
+          const stepDist = speed * dt
+          const encode = (trail: PathPoint[], len: number) => {
+            const maxIdx2 = Math.min(trail.length - 1, Math.ceil((len * SPACING + 1.4) / stepDist))
+            const out: number[] = []
+            for (let i = 0; i <= maxIdx2; i += 3) out.push(+trail[i].x.toFixed(2), +trail[i].z.toFixed(2))
+            return out
+          }
+          const snakes = [
+            {
+              id: mp.myId(), name: myNameRef.current, score: scoreRef.current,
+              len: Math.min(START_BODY + scoreRef.current * 2, MAX_BODY),
+              x: +posXRef.current.toFixed(2), z: +posZRef.current.toFixed(2),
+              h: +headingRef.current.toFixed(3), colorIdx: 0,
+              trail: encode(path, Math.min(START_BODY + scoreRef.current * 2, MAX_BODY)),
+            },
+            ...Array.from(remoteSnakesRef.current.entries()).map(([id, rs], idx) => ({
+              id, name: rs.name, score: rs.score, len: rs.len,
+              x: +rs.x.toFixed(2), z: +rs.z.toFixed(2),
+              h: +rs.heading.toFixed(3), colorIdx: rs.colorIdx || ((idx + 1) % MP_COLORWAY.length),
+              trail: encode(rs.path, rs.len),
+            })),
+          ]
+          mp.sendSnapshot({
+            snakes,
+            foods: foodsRef.current.map((f) => ({ x: +f.x.toFixed(2), z: +f.z.toFixed(2) })),
+          })
+        }
+      } else {
+        // 非主机：转向输入上行 20Hz
+        inputTxRef.current += dt * 1000
+        if (inputTxRef.current >= 50) {
+          inputTxRef.current = 0
+          mp.sendInput({ t: 'steer', v: +steerTargetRef.current.toFixed(3) })
+        }
+      }
+      return // 联机分支接管：跳过单人结束/吃果实/自撞逻辑
+    }
 
     // 撞墙
     if (
@@ -425,6 +635,41 @@ export default function PoseSnake3D() {
       }
     }
 
+    // —— 联机：远端蛇圆管（主机=本地积分轨迹；客机=快照轨迹）——
+    if (T) {
+      for (const [id, rs] of remoteSnakesRef.current) {
+        let mesh = tubePoolRef.current.get(id)
+        if (!mesh) {
+          mesh = new T.Mesh(new T.BufferGeometry(), new T.MeshLambertMaterial({ color: MP_COLORWAY[rs.colorIdx % MP_COLORWAY.length] }))
+          mesh.visible = false
+          sceneRef.current!.add(mesh)
+          tubePoolRef.current.set(id, mesh)
+        }
+        const mat = mesh.material as import('three').MeshLambertMaterial
+        if (mat.color.getHex() !== MP_COLORWAY[rs.colorIdx % MP_COLORWAY.length]) {
+          mat.color.setHex(MP_COLORWAY[rs.colorIdx % MP_COLORWAY.length])
+        }
+        if (rs.path.length >= 2) {
+          const pts = rs.path.filter((_, i) => i % 2 === 0).map((p) => new T.Vector3(p.x, 0.8, p.z))
+          const curve = new T.CatmullRomCurve3(pts)
+          const segs = Math.min(80, Math.max(10, pts.length * 2))
+          mesh.geometry.dispose()
+          mesh.geometry = new T.TubeGeometry(curve, segs, 0.72, 8, false)
+          mesh.visible = true
+        } else {
+          mesh.visible = false
+        }
+      }
+      // 离场玩家：回收管子
+      for (const [id, mesh] of tubePoolRef.current) {
+        if (!remoteSnakesRef.current.has(id)) {
+          mesh.geometry.dispose()
+          sceneRef.current!.remove(mesh)
+          tubePoolRef.current.delete(id)
+        }
+      }
+    }
+
     // 果实：悬浮旋转
     const t = clockRef.current
     for (let i = 0; i < foodsRef.current.length; i++) {
@@ -468,6 +713,15 @@ export default function PoseSnake3D() {
         const maxIdx = Math.min(path.length - 1, Math.ceil(bodyLen / stepDist))
         for (let i = 0; i <= maxIdx; i += 4) {
           const p = path[i]
+          const [mx, my] = toMap(p.x, p.z)
+          ctx.fillRect(mx - 1.5, my - 1.5, 3, 3)
+        }
+      }
+      // 联机：远端蛇轨迹（各自配色）
+      for (const [, rs] of remoteSnakesRef.current) {
+        ctx.fillStyle = '#' + MP_COLORWAY[rs.colorIdx % MP_COLORWAY.length].toString(16).padStart(6, '0')
+        for (let i = 0; i < rs.path.length; i += 6) {
+          const p = rs.path[i]
           const [mx, my] = toMap(p.x, p.z)
           ctx.fillRect(mx - 1.5, my - 1.5, 3, 3)
         }
@@ -608,9 +862,14 @@ export default function PoseSnake3D() {
         />
 
         {/* 难度 chip */}
-        <div className="absolute bottom-3 left-4 z-20 flex items-center gap-2">
+        <div className="absolute bottom-3 left-4 z-20 flex items-center gap-2 flex-wrap">
           <span className="tag">难度：{difficulty === 'casual' ? '🌿 休闲' : '⚡ 标准'}</span>
           <span className="tag">👁 ↑ / ↓ 调俯角</span>
+          {mpRoom && gameStarted && (
+            <span className="tag">
+              🌐 房间 {mpRoom.slice(0, 6)} · {mpCount} 人 · {iAmHost ? '主机' : '客机'}
+            </span>
+          )}
         </div>
 
         {/* 开始面板 */}
@@ -622,7 +881,7 @@ export default function PoseSnake3D() {
               '双手举起当方向盘：倾斜手臂即转向',
               '← → / A D 转向，↑ / ↓ 调整镜头俯角（晕 3D 可调高）',
               '吃发光果实变长，右下角小地图帮你找方向',
-              '撞墙结束；标准难度撞到自己的身体也会结束',
+              '单人：撞墙结束；联机：撞墙原地重生，多条蛇同场抢果实',
             ]}
             modes={[
               { key: 'pose', label: '📷 体感', desc: '摄像头捕捉双手角度', icon: '📷' },
@@ -638,8 +897,34 @@ export default function PoseSnake3D() {
                 { key: 'standard', label: '⚡ 标准', desc: '蛇速更快，自撞即结束' },
               ],
             }}
-            onStart={() => startGame()}
-            startLabel="开始游戏"
+            onStart={() => {
+              if (mpEnabled) startMp()
+              startGame()
+            }}
+            startLabel={mpEnabled ? '进入对战' : '开始游戏'}
+            extra={
+              <button
+                onClick={() => setMpEnabled((v) => !v)}
+                className={`w-full flex items-center justify-between px-4 py-3 rounded-2xl border-2 border-[var(--ink)] transition-all ${
+                  mpEnabled
+                    ? 'bg-[var(--ink)] text-white shadow-[3px_3px_0_var(--ink)]'
+                    : 'bg-white text-gray-700 hover:translate-y-[-1px]'
+                }`}
+              >
+                <span className="text-sm font-extrabold">🌐 联机对战（大厅房间）</span>
+                <span className="text-xs font-extrabold">
+                  {mpStatus === 'connecting'
+                    ? '连接中…'
+                    : mpStatus === 'error'
+                      ? '连接失败'
+                      : mpStatus === 'matched'
+                        ? `已连 ${mpCount} 人`
+                        : mpEnabled
+                          ? '已开启'
+                          : '关闭'}
+                </span>
+              </button>
+            }
           />
         )}
 

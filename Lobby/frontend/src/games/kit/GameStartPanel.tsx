@@ -1,8 +1,9 @@
 /**
  * GameStartPanel —— 内置体感游戏统一的开始面板（参考体感乒乓的开始界面）。
- * 模式卡片（体感/键盘）+ 难度选择 + 规则说明 + 启动按钮。
+ * 模式卡片（体感/键盘）+ 难度选择 + 规则说明 + 启动按钮 + 游戏自定义扩展区。
  * 覆盖在游戏画布上，绝对定位，不参与页面滚动。
  */
+import { type ReactNode } from 'react'
 
 export interface StartMode {
   key: string
@@ -33,6 +34,8 @@ interface GameStartPanelProps {
   onStart: () => void
   startLabel?: string
   cameraError?: string | null
+  /** 游戏自定义扩展区（如联机开关），渲染在开始按钮上方 */
+  extra?: ReactNode
 }
 
 export default function GameStartPanel({
@@ -46,6 +49,7 @@ export default function GameStartPanel({
   onStart,
   startLabel = '开始游戏',
   cameraError,
+  extra,
 }: GameStartPanelProps) {
   return (
     <div
@@ -137,6 +141,9 @@ export default function GameStartPanel({
             ⚠️ {cameraError} —— 可切换键盘模式游玩
           </p>
         )}
+
+        {/* 游戏自定义扩展区（联机开关等） */}
+        {extra && <div className="mb-4">{extra}</div>}
 
         <button onClick={onStart} className="btn-primary w-full py-4 rounded-2xl text-lg">
           {startLabel}

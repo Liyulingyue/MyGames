@@ -87,10 +87,10 @@ const BUILTIN: &[BuiltinGame] = &[
     },
     BuiltinGame {
         id: "pose-snake-2", name: "PoseSnake 3D (第一人称)",
-        description: "3D 第一人称贪吃蛇 - 体感方向盘转向，吃果实变长",
-        icon: "🐍", players: "1-1", c1: "#2dd4bf", c2: "#0891b2", cats: "[\"体感\"]",
-        kind: "internal", target: "/games/pose-snake-2", room_join: 0, counts: "[1]",
-        instructions: "[\"双手举起当方向盘，倾斜转向\",\"吃发光果实变长\",\"右下角小地图帮你找方向\",\"撞墙结束；标准难度自撞也结束\"]",
+        description: "3D 第一人称贪吃蛇 - 体感转向，支持大厅联机对战（主机权威）",
+        icon: "🐍", players: "1-4", c1: "#2dd4bf", c2: "#0891b2", cats: "[\"体感\",\"多人\"]",
+        kind: "internal", target: "/games/pose-snake-2", room_join: 1, counts: "[1,2,3,4]",
+        instructions: "[\"双手举起当方向盘，倾斜转向\",\"开局面板勾选联机，或从大厅房间列表加入\",\"多条蛇同场吃果实，撞墙原地重生\",\"右下角小地图帮你找方向\"]",
     },
     BuiltinGame {
         id: "pose-cars", name: "Pose Cars 3D",
