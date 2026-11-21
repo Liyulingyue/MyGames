@@ -917,7 +917,25 @@ export default function PoseSnake3D() {
     <>
       <GameDock title="🐍 PoseSnake 3D" settings={settingsNode} />
 
-      <main className="relative h-screen w-full overflow-hidden bg-[var(--paper)]">
+      {/* 房间大厅阶段：平台舞台（纸面+点阵），不渲染游戏画面 */}
+      {mpPhase === 'lobby' && !gameStarted && (
+        <>
+          <div className="fixed inset-0 z-0" style={{ background: 'var(--paper)' }} />
+          <div className="bg-grid fixed inset-0 z-0 pointer-events-none" />
+          <RoomLobbyPanel
+            roomId={mpRoom}
+            players={lobbyPlayers}
+            isHost={iAmHost}
+            myId={mpRef.current?.myId() ?? null}
+            onToggleReady={toggleReady}
+            onStart={hostStart}
+            subtitle="PoseSnake 3D"
+          />
+        </>
+      )}
+
+      {/* 对局舞台 */}
+      <main className="relative h-screen w-full overflow-hidden bg-[var(--paper)]" style={{ visibility: mpPhase === 'lobby' && !gameStarted ? 'hidden' : 'visible' }}>
         {/* 3D 舞台 */}
         <div ref={mountRef} className="absolute inset-0" />
 
@@ -964,18 +982,6 @@ export default function PoseSnake3D() {
         </div>
 
         {/* 开始面板 */}
-        {/* 房间大厅：平台组件（房间是平台的域），状态由游戏会话注入 */}
-        {mpPhase === 'lobby' && !gameStarted && (
-          <RoomLobbyPanel
-            roomId={mpRoom}
-            players={lobbyPlayers}
-            isHost={iAmHost}
-            myId={mpRef.current?.myId() ?? null}
-            onToggleReady={toggleReady}
-            onStart={hostStart}
-            subtitle="PoseSnake 3D"
-          />
-        )}
 
         {mpPhase !== 'lobby' && !gameStarted && (
           <GameStartPanel

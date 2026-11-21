@@ -40,10 +40,8 @@ export default function RoomLobbyPanel({
   const allReady = players.length > 0 && players.every((p) => p.ready)
 
   return (
-    <div
-      className="absolute inset-0 z-20 overflow-y-auto flex items-center justify-center p-6"
-      style={{ backgroundColor: 'rgba(250, 247, 240, 0.96)' }}
-    >
+    <div className="fixed inset-0 z-20 overflow-y-auto flex items-center justify-center p-6">
+      {/* 背景由承载方提供（平台纸面+点阵），面板本体透明 */}
       <div className="w-full max-w-md bg-white rounded-3xl border-2 border-[var(--ink)] shadow-[7px_7px_0_var(--ink)] p-6 modal-in">
         <div className="flex items-center justify-between mb-1">
           <h2 className="text-xl font-extrabold">🌐 房间大厅</h2>
