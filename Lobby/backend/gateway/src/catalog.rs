@@ -24,12 +24,9 @@ pub struct CatalogGame {
     pub url: Option<String>,
     #[serde(rename = "supportsRoomJoin")]
     pub supports_room_join: bool,
-    /// 游戏模式：solo（单机）| multi（多人联机）——注册时的能力声明
-    #[serde(rename = "mode")]
-    pub mode: String,
-    /// 多人模式下的最大人数（房间容量由服务端按此钳制）
-    #[serde(rename = "maxPlayers")]
-    pub max_players: i64,
+    /// 支持的人数集合（如 [1,2,3,4]）；含 ≥2 即多人，仅 [1] 即单机
+    #[serde(rename = "playerCounts")]
+    pub player_counts: Vec<i64>,
     #[serde(rename = "instructions")]
     pub instructions: Vec<String>,
     /// 审核状态：approved(已上架) / pending(待审核) / rejected(已驳回)
@@ -62,8 +59,7 @@ struct BuiltinGame {
     kind: &'static str,
     target: &'static str, // internal=路由, external=地址
     room_join: i64,
-    mode: &'static str,
-    max: i64,
+    counts: &'static str,
     instructions: &'static str,
 }
 
@@ -72,56 +68,56 @@ const BUILTIN: &[BuiltinGame] = &[
         id: "snake-arena", name: "Snake Arena 竞技场",
         description: "多人实时贪吃蛇 - 主机权威联机，吃食物、躲蛇身，90 秒决胜负",
         icon: "🕹️", players: "1-4", c1: "#38bdf8", c2: "#2563eb", cats: "[\"多人\"]",
-        kind: "internal", target: "/games/snake-arena", room_join: 1, mode: "multi", max: 4,
+        kind: "internal", target: "/games/snake-arena", room_join: 1, counts: "[1,2,3,4]",
         instructions: "[\"方向键 / WASD 控制转向\",\"吃食物得分，撞墙撞蛇会死亡\",\"90 秒一局，死后 2 秒复活\",\"房主是权威主机，其他人输入经大厅中继\",\"支持单人练习，也可以开房间真人对战\"]",
     },
     BuiltinGame {
         id: "pingpong", name: "体感乒乓 3D",
         description: "第一人称体感乒乓 - 独立部署的 Three.js + MediaPipe 游戏，经嵌入契约进场",
         icon: "🏓", players: "1", c1: "#34d399", c2: "#0d9488", cats: "[\"体感\",\"外接\"]",
-        kind: "external", target: "http://localhost:5180", room_join: 0, mode: "solo", max: 1,
+        kind: "external", target: "http://localhost:5180", room_join: 0, counts: "[1]",
         instructions: "[\"需先启动 PingpongGame（开发：npm run dev；生产：docker :16083）\",\"摄像头模式需在 localhost 或 HTTPS 下打开\",\"成绩通过嵌入契约回传大厅\"]",
     },
     BuiltinGame {
         id: "embed-demo", name: "嵌入示例",
         description: "外部游戏接入契约的活文档：10 秒点击挑战，演示身份注入与成绩回传",
         icon: "🧩", players: "1", c1: "#fbbf24", c2: "#ea580c", cats: "[\"外接\"]",
-        kind: "external", target: "/embed-demo.html", room_join: 0, mode: "solo", max: 1,
+        kind: "external", target: "/embed-demo.html", room_join: 0, counts: "[1]",
         instructions: "[\"这是给外部游戏开发者看的参考实现\",\"源码：frontend/public/embed-demo.html\",\"接入只需一行 <script src=/lobby-embed.js>\"]",
     },
     BuiltinGame {
         id: "pose-snake", name: "PoseSnake (四向)",
         description: "姿态控制贪吃蛇 - 挥手操控，上下左右移动",
         icon: "🐍", players: "1-1", c1: "#4ade80", c2: "#059669", cats: "[\"体感\"]",
-        kind: "internal", target: "/games/pose-snake", room_join: 0, mode: "solo", max: 1,
+        kind: "internal", target: "/games/pose-snake", room_join: 0, counts: "[1]",
         instructions: "[\"站立在摄像头前\",\"挥手控制蛇的移动方向\"]",
     },
     BuiltinGame {
         id: "pose-snake-2", name: "PoseSnake 2 (任意方向)",
         description: "连续角度控制 - 左右转向，任意方向移动",
         icon: "🐍", players: "1-1", c1: "#2dd4bf", c2: "#0891b2", cats: "[\"体感\"]",
-        kind: "internal", target: "/games/pose-snake-2", room_join: 0, mode: "solo", max: 1,
+        kind: "internal", target: "/games/pose-snake-2", room_join: 0, counts: "[1]",
         instructions: "[\"站立在摄像头前\",\"左手向左转控制蛇向左转\",\"右手向右转控制蛇向右转\"]",
     },
     BuiltinGame {
         id: "pose-match", name: "Pose Match",
         description: "摆出指定姿势，匹配即得分",
         icon: "🎯", players: "1", c1: "#facc15", c2: "#ea580c", cats: "[\"体感\"]",
-        kind: "internal", target: "/games/pose-match", room_join: 0, mode: "solo", max: 1,
+        kind: "internal", target: "/games/pose-match", room_join: 0, counts: "[1]",
         instructions: "[\"屏幕显示目标姿势\",\"玩家摆出相同姿势\",\"匹配度达到 80% 即得分\"]",
     },
     BuiltinGame {
         id: "pose-cars", name: "Pose Cars",
         description: "飙车躲避游戏，考验反应速度",
         icon: "🏎️", players: "1-2", c1: "#f87171", c2: "#ea580c", cats: "[\"体感\"]",
-        kind: "internal", target: "/games/pose-cars", room_join: 0, mode: "solo", max: 1,
+        kind: "internal", target: "/games/pose-cars", room_join: 0, counts: "[1]",
         instructions: "[\"使用左右手控制左右移动\",\"躲避对面来车\",\"坚持越久分数越高\"]",
     },
     BuiltinGame {
         id: "rl-battle", name: "RL Battle",
         description: "AI 强化学习对战，极限思考",
         icon: "🤖", players: "2-4", c1: "#a78bfa", c2: "#4f46e5", cats: "[\"多人\"]",
-        kind: "internal", target: "/games/rl-battle", room_join: 0, mode: "solo", max: 1,
+        kind: "internal", target: "/games/rl-battle", room_join: 0, counts: "[1]",
         instructions: "[\"与 AI 进行对战\",\"思考每一步策略\",\"击败 AI 获得胜利\"]",
     },
 ];
@@ -152,7 +148,7 @@ pub fn seed(db: &Db) {
     }
 }
 
-const GAME_COLS: &str = "id, name, description, icon, players, color1, color2, cats, kind, path, url, supports_room_join, mode, max_players, instructions, status, review_note, owner_user_id";
+const GAME_COLS: &str = "id, name, description, icon, players, color1, color2, cats, kind, path, url, supports_room_join, player_counts, instructions, status, review_note, owner_user_id";
 
 fn row_to_game(r: &rusqlite::Row) -> rusqlite::Result<CatalogGame> {
     Ok(CatalogGame {
@@ -168,12 +164,11 @@ fn row_to_game(r: &rusqlite::Row) -> rusqlite::Result<CatalogGame> {
         path: r.get(9)?,
         url: r.get(10)?,
         supports_room_join: r.get::<_, i64>(11)? != 0,
-        mode: r.get(12)?,
-        max_players: r.get(13)?,
-        instructions: serde_json::from_str(&r.get::<_, String>(14)?).unwrap_or_default(),
-        status: r.get(15)?,
-        review_note: r.get(16)?,
-        owner_user_id: r.get(17)?,
+        player_counts: serde_json::from_str(&r.get::<_, String>(12)?).unwrap_or_else(|_| vec![1]),
+        instructions: serde_json::from_str(&r.get::<_, String>(13)?).unwrap_or_default(),
+        status: r.get(14)?,
+        review_note: r.get(15)?,
+        owner_user_id: r.get(16)?,
     })
 }
 
@@ -241,13 +236,16 @@ pub fn review(db: &Db, game_id: &str, approve: bool, note: &str, reviewer: i64) 
 /// 目录中登记的多人上限（None = 未登记或非多人）
 pub fn get_max_players(db: &Db, game_type: &str) -> Option<i64> {
     let conn = db.0.lock().unwrap();
-    conn.query_row(
-        "SELECT max_players FROM games WHERE id = ?1 AND supports_room_join = 1",
-        rusqlite::params![game_type],
-        |r| r.get::<_, i64>(0),
-    )
-    .ok()
-    .filter(|m| *m >= 2)
+    let counts: Vec<i64> = conn
+        .query_row(
+            "SELECT player_counts FROM games WHERE id = ?1 AND supports_room_join = 1",
+            rusqlite::params![game_type],
+            |r| r.get::<_, String>(0),
+        )
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+    counts.iter().max().copied().filter(|m| *m >= 2)
 }
 
 /// POST /api/games/submit 请求体：外部游戏自助登记
@@ -269,17 +267,10 @@ pub struct SubmitPayload {
     pub cats: Vec<String>,
     #[serde(default)]
     pub instructions: Vec<String>,
-    /// 游戏模式声明：solo（单机）| multi（多人联机）
-    #[serde(default = "default_mode")]
-    pub mode: String,
-    /// 多人模式最大人数（2-8，作者声明的玩法上限，服务端按此钳制房间容量）
-    #[serde(rename = "maxPlayers", default)]
-    pub max_players: i64,
+    /// 支持的人数集合（气泡多选；含 ≥2 即多人，仅 [1] 即单机）
+    #[serde(default)]
+    pub player_counts: Vec<i64>,
     pub url: String,
-}
-
-fn default_mode() -> String {
-    "solo".to_string()
 }
 
 fn default_players() -> String {
@@ -382,20 +373,26 @@ pub async fn submit_handler(
         )
         .ok();
 
-    // 模式与人数：模式/上限是作者声明的玩法能力，服务端只做钳制与执行
-    let mode = if payload.mode == "multi" { "multi" } else { "solo" }.to_string();
-    let max_players: i64 = if mode == "multi" {
-        payload.max_players.clamp(2, 8)
+    // 支持人数：气泡多选结果 → 规范化（去重/排序/范围 1-8/上限 8 个）
+    let mut counts: Vec<i64> = payload
+        .player_counts
+        .iter()
+        .copied()
+        .filter(|c| *c >= 1 && *c <= 8)
+        .collect();
+    counts.sort_unstable();
+    counts.dedup();
+    if counts.is_empty() {
+        counts = vec![1];
+    }
+    let counts_json = serde_json::to_string(&counts).unwrap_or_else(|_| "[1]".into());
+    let supports_room_join = counts.iter().any(|c| *c >= 2);
+    let players_display = if counts.len() == 1 {
+        format!("{}人", counts[0])
+    } else if *counts.last().unwrap() - counts[0] == (counts.len() - 1) as i64 {
+        format!("{}-{}人", counts[0], counts.last().unwrap())
     } else {
-        1
-    };
-    let supports_room_join = mode == "multi";
-    let players_display = if mode == "multi" {
-        format!("1-{}", max_players)
-    } else if payload.players.trim().is_empty() {
-        "1".to_string()
-    } else {
-        payload.players.trim().chars().take(10).collect()
+        counts.iter().map(|c| c.to_string()).collect::<Vec<_>>().join("/")
     };
 
     let status: String = match &existing {
@@ -422,7 +419,7 @@ pub async fn submit_handler(
 
     let result = match existing {
         None => conn.execute(
-            "INSERT INTO games (id, name, description, icon, players, color1, color2, cats, kind, url, supports_room_join, mode, max_players, instructions, owner_user_id, status, created_at)
+            "INSERT INTO games (id, name, description, icon, players, color1, color2, cats, kind, url, supports_room_join, player_counts, instructions, owner_user_id, status, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'external', ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
             params![
                 id,
@@ -435,8 +432,7 @@ pub async fn submit_handler(
                 cats_json,
                 url,
                 supports_room_join as i64,
-                payload.mode,
-                max_players,
+                counts_json,
                 instructions_json,
                 owner,
                 status,
@@ -444,7 +440,7 @@ pub async fn submit_handler(
             ],
         ),
         Some(_) => conn.execute(
-            "UPDATE games SET name = ?2, description = ?3, icon = ?4, players = ?5, color1 = ?6, color2 = ?7, cats = ?8, url = ?9, supports_room_join = ?10, mode = ?11, max_players = ?12, instructions = ?13, owner_user_id = ?14, status = ?15
+            "UPDATE games SET name = ?2, description = ?3, icon = ?4, players = ?5, color1 = ?6, color2 = ?7, cats = ?8, url = ?9, supports_room_join = ?10, player_counts = ?11, instructions = ?12, owner_user_id = ?13, status = ?14
              WHERE id = ?1",
             params![
                 id,
@@ -457,8 +453,7 @@ pub async fn submit_handler(
                 cats_json,
                 url,
                 supports_room_join as i64,
-                payload.mode,
-                max_players,
+                counts_json,
                 instructions_json,
                 owner,
                 status
