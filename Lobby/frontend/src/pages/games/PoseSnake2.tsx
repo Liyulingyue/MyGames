@@ -331,6 +331,22 @@ export default function PoseSnake3D() {
     }
   }, [myReady])
 
+  // 退出房间：断开会话，回到开始面板（房主离开时房间按花名册自动迁移主机）
+  const leaveRoom = useCallback(() => {
+    mpRef.current?.dispose()
+    mpRef.current = null
+    remoteSnakesRef.current.clear()
+    readySetRef.current.clear()
+    setMpRoom(null)
+    setMpCount(0)
+    setMpPhase('none')
+    setMpStatus('idle')
+    setMpEnabled(false)
+    setMyReady(false)
+    setIAmHost(false)
+    setLobbyPlayers([])
+  }, [])
+
   // 房主在房间大厅阶段每秒广播一次大厅状态（覆盖刚进房漏包的玩家）
   useEffect(() => {
     if (mpPhase !== 'lobby' || !iAmHost) return
@@ -932,17 +948,18 @@ export default function PoseSnake3D() {
           <div className="fixed inset-0 z-0" style={{ background: 'var(--paper)' }} />
           <div className="bg-grid fixed inset-0 z-0 pointer-events-none" />
           <div className="relative z-10">
-            <RoomLobbyPanel
-              roomId={mpRoom}
-              players={lobbyPlayers}
-              isHost={iAmHost}
-              myId={mpRef.current?.myId() ?? null}
-              onToggleReady={toggleReady}
-              onStart={hostStart}
-              subtitle="PoseSnake 3D"
-              isPublic={mpPublic}
-              onTogglePublic={iAmHost ? togglePublic : null}
-            />
+          <RoomLobbyPanel
+            roomId={mpRoom}
+            players={lobbyPlayers}
+            isHost={iAmHost}
+            myId={mpRef.current?.myId() ?? null}
+            onToggleReady={toggleReady}
+            onStart={hostStart}
+            onLeave={leaveRoom}
+            subtitle="PoseSnake 3D"
+            isPublic={mpPublic}
+            onTogglePublic={iAmHost ? togglePublic : null}
+          />
           </div>
         </>
       ) : (

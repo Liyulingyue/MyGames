@@ -24,6 +24,8 @@ interface RoomLobbyPanelProps {
   myId: string | null
   onToggleReady: () => void
   onStart: () => void
+  /** 退出房间：断开会话并回到开始面板（房主离开时房间按花名册迁移主机） */
+  onLeave: () => void
   /** 游戏名等说明行 */
   subtitle?: ReactNode
   /** 房间可见性（false = 私密，不出现在大厅房间列表） */
@@ -39,6 +41,7 @@ export default function RoomLobbyPanel({
   myId,
   onToggleReady,
   onStart,
+  onLeave,
   subtitle,
   isPublic = true,
   onTogglePublic = null,
@@ -129,6 +132,12 @@ export default function RoomLobbyPanel({
             </div>
           )}
         </div>
+        <button
+          onClick={onLeave}
+          className="w-full mt-1 py-2.5 rounded-2xl text-sm font-extrabold border-2 border-[var(--ink)] bg-white text-gray-600 hover:text-[var(--bad)] hover:bg-[#fee2e2] transition-all"
+        >
+          🚪 退出房间
+        </button>
         <p className="text-[11px] text-gray-400 mt-4 text-center font-bold">
           {isHost
             ? '全员准备后即可开局 · 房间已出现在大厅列表，其他人可加入'
