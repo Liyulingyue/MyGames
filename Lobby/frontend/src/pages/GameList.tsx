@@ -92,9 +92,14 @@ export default function GameList() {
     load()
   }, [load])
 
-  const featured = games.find((g) => g.supportsRoomJoin) ?? games[0]
+  const featured =
+    games.find((g) => g.kind === 'external' && g.url) ??
+    games.find((g) => g.supportsRoomJoin) ??
+    games[0]
   const handleOpen = (game: CatalogGame) => navigate(`/game/${game.id}`)
   const filtered = cat === '全部' ? games : games.filter((g) => g.cats.includes(cat))
+  const externalGames = filtered.filter((g) => g.kind === 'external')
+  const internalGames = filtered.filter((g) => g.kind === 'internal')
 
   return (
     <Layout>
@@ -130,11 +135,40 @@ export default function GameList() {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-6 gap-5">
-          {filtered.map((game, i) => (
-            <GameTile key={game.id} game={game} index={i} onOpen={handleOpen} />
-          ))}
-        </div>
+        {/* 双展区：外接置顶，内置垫底撑场 */}
+        {[
+          {
+            title: '🔗 外接游戏 · 嵌入生态',
+            sub: '来自开发者登记的独立站点，经嵌入契约进场',
+            list: externalGames,
+          },
+          {
+            title: '📦 内置游戏 · 平台自研',
+            sub: '随大厅一起部署，开箱即玩',
+            list: internalGames,
+          },
+        ].map(
+          (sec) =>
+            sec.list.length > 0 && (
+              <section key={sec.title} className="mt-2 mb-12">
+                <div className="flex items-center gap-3 mb-6 flex-wrap">
+                  <div className="section-line" />
+                  <h2 className="text-xl font-extrabold">{sec.title}</h2>
+                  <span className="tag">{sec.list.length} 款</span>
+                  <p className="text-xs text-gray-400 font-semibold ml-1">{sec.sub}</p>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-6 gap-5">
+                  {sec.list.map((game, i) => (
+                    <GameTile key={game.id} game={game} index={i} onOpen={handleOpen} />
+                  ))}
+                </div>
+              </section>
+            ),
+        )}
+
+        {loaded && externalGames.length === 0 && internalGames.length === 0 && (
+          <p className="text-center text-gray-500 py-16 font-bold">这个分类下暂时没有游戏</p>
+        )}
 
         {!loaded && <p className="text-center text-gray-500 py-16 font-bold">加载中…</p>}
 
