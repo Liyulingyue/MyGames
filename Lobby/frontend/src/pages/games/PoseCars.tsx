@@ -184,13 +184,16 @@ export default function PoseCars() {
       return
     }
 
-    if (timestamp - lastTimeRef.current >= 16) {
+    const dt = Math.min(50, timestamp - lastTimeRef.current)
+    if (dt >= 16) {
       lastTimeRef.current = timestamp
+      // 时间基：掉帧后按 dt 追帧，游戏速度恒定
+      const scale = dt / 16.7
 
-      // 转向平滑：每帧向目标角度趋近 25%
-      steerAngleRef.current += (steerTargetRef.current - steerAngleRef.current) * 0.25
+      // 转向平滑：向目标角度趋近
+      steerAngleRef.current += (steerTargetRef.current - steerAngleRef.current) * Math.min(1, 0.25 * scale)
       const angle = steerAngleRef.current
-      playerCarRef.current.x += angle * 8
+      playerCarRef.current.x += angle * 8 * scale
 
       if (playerCarRef.current.x < ROAD_LEFT + CAR_WIDTH / 2) {
         playerCarRef.current.x = ROAD_LEFT + CAR_WIDTH / 2
@@ -213,7 +216,7 @@ export default function PoseCars() {
       }
 
       enemyCarsRef.current.forEach(enemy => {
-        enemy.y += enemy.speed
+        enemy.y += enemy.speed * scale
       })
 
       enemyCarsRef.current = enemyCarsRef.current.filter(enemy => enemy.y < GAME_HEIGHT + CAR_HEIGHT)

@@ -77,7 +77,7 @@ export function useMediaPipePose(
       })
 
       pose.setOptions({
-        modelComplexity: 1,
+        modelComplexity: 0, // lite：推理耗时约减半，主线程阻塞更短
         smoothLandmarks: true,
         enableSegmentation: false,
         smoothSegmentation: false,
@@ -219,7 +219,7 @@ export function useMediaPipePose(
 
     let animationId: number
     let lastSendTime = 0
-    const minSendInterval = 100
+    const minSendInterval = 150
 
     function sendFrame(timestamp: number) {
       if (timestamp - lastSendTime >= minSendInterval) {
