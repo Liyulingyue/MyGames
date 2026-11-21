@@ -80,14 +80,6 @@ export default function Header({ title = 'MyGames', showBack = false }: HeaderPr
         <div className="flex items-center gap-3">
           {user ? (
             <>
-              {user.is_admin && (
-                <Link
-                  to="/admin"
-                  className="px-3.5 py-2 rounded-xl text-sm font-bold bg-[var(--brand-2)] text-white border-2 border-[var(--ink)] shadow-[3px_3px_0_var(--ink)]"
-                >
-                  🛡️ 审核台
-                </Link>
-              )}
               <Link
                 to="/account"
                 className="inline-flex items-center gap-2.5 px-2 py-1.5 rounded-xl bg-white border-2 border-[var(--ink)] shadow-[3px_3px_0_var(--ink)] hover:translate-x-[-1px] hover:translate-y-[-1px] transition-all"

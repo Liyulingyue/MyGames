@@ -3,7 +3,6 @@ import { BrowserRouter, Routes, Route } from 'react-router-dom'
 import GameList from './pages/GameList'
 import LobbyHub from './pages/LobbyHub'
 import GameDetail from './pages/GameDetail'
-import SubmitGame from './pages/SubmitGame'
 import UserCenter from './pages/UserCenter'
 import Developer from './pages/Developer'
 import AdminReview from './pages/AdminReview'
@@ -29,7 +28,6 @@ export default function App() {
         <Route path="/" element={<GameList />} />
         <Route path="/lobby" element={<LobbyHub />} />
         <Route path="/game/:id" element={<GameDetail />} />
-        <Route path="/submit-game" element={<SubmitGame />} />
         <Route path="/account" element={<UserCenter />} />
         <Route path="/developer" element={<Developer />} />
         <Route path="/admin" element={<AdminReview />} />

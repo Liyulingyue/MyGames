@@ -3,7 +3,7 @@
  * 目录数据来自 /api/games（上架即展示）。点击游戏 → /game/:id 详情页。
  */
 import { useEffect } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Header, Layout } from '../components'
 import { artStyle, useCatalog, type CatalogGame } from '../games/catalog'
 import { useAuthStore } from '../store/authStore'
@@ -127,12 +127,6 @@ export default function GameList() {
                 {c}
               </button>
             ))}
-            <Link
-              to="/submit-game"
-              className="px-4 py-1.5 rounded-full text-sm font-extrabold border-2 border-dashed border-[var(--ink)] bg-[var(--brand-2)] text-white hover:translate-x-[-1px] hover:translate-y-[-1px] transition-all"
-            >
-              + 登记你的游戏
-            </Link>
           </div>
         </div>
 
