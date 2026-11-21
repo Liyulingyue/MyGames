@@ -68,8 +68,12 @@ export default function LobbyHub() {
   const multiplayerGames = games.filter((g) => g.supportsRoomJoin)
   const playersOnline = rooms.reduce((sum, r) => sum + r.player_count, 0)
   const [createOpen, setCreateOpen] = useState(false)
+  const [pickedGameId, setPickedGameId] = useState('')
   const [roomCode, setRoomCode] = useState('')
   const [roomJoinErr, setRoomJoinErr] = useState<string | null>(null)
+
+  // 建房选中的游戏（默认第一款）
+  const pickedGame = multiplayerGames.find((g) => g.id === pickedGameId) ?? multiplayerGames[0]
 
   // 凭房间号加入：解析房间（含私密房间）→ 跳到对应游戏的房间大厅
   const joinByCode = () => {
@@ -242,7 +246,7 @@ export default function LobbyHub() {
           onClick={() => setCreateOpen(false)}
         >
           <div
-            className="w-full max-w-md bg-white rounded-3xl border-2 border-[var(--ink)] shadow-[8px_8px_0_var(--ink)] p-6 modal-in"
+            className="w-full max-w-sm bg-white rounded-3xl border-2 border-[var(--ink)] shadow-[8px_8px_0_var(--ink)] p-5 modal-in"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between mb-1">
@@ -254,40 +258,63 @@ export default function LobbyHub() {
                 ✕
               </button>
             </div>
-            <p className="text-xs text-gray-400 font-bold mb-4">
-              选择游戏 → 你成为房主 → 房间上墙等好友加入 → 房间大厅准备开局
-            </p>
             {multiplayerGames.length === 0 ? (
-              <p className="text-sm text-gray-500 font-bold text-center py-6">
+              <p className="text-sm text-gray-500 font-bold text-center py-4">
                 暂无可联机游戏——先在游戏墙挑一款支持联机的进入
               </p>
             ) : (
-              <div className="space-y-2">
-                {multiplayerGames.map((game) => (
-                  <button
-                    key={game.id}
-                    onClick={() => {
-                      setCreateOpen(false)
-                      navigate(`${launchPathOf(game, playerName)}&create=1&mp=1&max=${maxPlayersOf(game)}`)
-                    }}
-                    className="w-full flex items-center gap-3 p-3 rounded-2xl border-2 border-[var(--ink)] bg-white hover:shadow-[3px_3px_0_var(--ink)] hover:translate-y-[-1px] transition-all text-left"
-                  >
+              <>
+                <label className="block text-xs font-extrabold text-gray-500 tracking-widest mb-1.5">
+                  选择游戏
+                </label>
+                <select
+                  value={pickedGameId}
+                  onChange={(e) => setPickedGameId(e.target.value)}
+                  className="w-full px-3 py-3 rounded-xl border-2 border-[var(--ink)] bg-white text-sm font-extrabold text-gray-900 focus:outline-none focus:ring-2 focus:ring-[var(--brand)] cursor-pointer"
+                >
+                  {multiplayerGames.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.icon} {g.name}（最多 {maxPlayersOf(g)} 人）
+                    </option>
+                  ))}
+                </select>
+
+                {/* 选中游戏预览 */}
+                {pickedGame && (
+                  <div className="mt-3 flex items-center gap-3 p-3 rounded-2xl border-2 border-[var(--paper)] bg-[var(--paper)]/60">
                     <span
                       className="w-11 h-11 rounded-xl border-2 border-[var(--ink)] flex items-center justify-center text-2xl flex-shrink-0 shadow-[2px_2px_0_var(--ink)]"
-                      style={artStyle(game)}
+                      style={artStyle(pickedGame)}
                     >
-                      {game.icon}
+                      {pickedGame.icon}
                     </span>
                     <span className="flex-1 min-w-0">
-                      <span className="block font-extrabold text-gray-900 truncate">{game.name}</span>
+                      <span className="block font-extrabold text-gray-900 truncate">
+                        {pickedGame.name}
+                      </span>
                       <span className="block text-xs text-gray-500 font-bold">
-                        最多 {maxPlayersOf(game)} 人 · 你将成为房主
+                        最多 {maxPlayersOf(pickedGame)} 人 · 你将成为房主
                       </span>
                     </span>
-                    <span className="text-lg text-[var(--brand)] font-extrabold flex-shrink-0">→</span>
-                  </button>
-                ))}
-              </div>
+                  </div>
+                )}
+
+                <button
+                  onClick={() => {
+                    if (!pickedGame) return
+                    setCreateOpen(false)
+                    navigate(
+                      `${launchPathOf(pickedGame, playerName)}&create=1&mp=1&max=${maxPlayersOf(pickedGame)}`
+                    )
+                  }}
+                  className="btn-primary w-full mt-4 py-3 rounded-2xl text-sm font-extrabold"
+                >
+                  创建房间 →
+                </button>
+                <p className="text-[11px] text-gray-400 mt-3 text-center font-bold">
+                  创建后进入房间大厅，等好友加入 → 双方准备 → 房主开局
+                </p>
+              </>
             )}
           </div>
         </div>
