@@ -186,6 +186,19 @@ body {
   to { opacity: 1; transform: translateY(0); }
 }
 
+/* 滚动期间挂起悬浮动效：鼠标静止滚动时，卡片不断掠过光标会连续触发
+   hover 过渡（transform/shadow）造成顿挫；滚动中临时关闭，停止 160ms 后恢复 */
+body.scrolling .game-card,
+body.scrolling .btn,
+body.scrolling .btn-primary,
+body.scrolling .btn-secondary,
+body.scrolling .game-icon,
+body.scrolling .game-card:hover,
+body.scrolling .game-card:hover .game-icon {
+  transition: none !important;
+  transform: none !important;
+}
+
 .modal-in { animation: modalIn 0.22s cubic-bezier(0.22, 1, 0.36, 1); }
 
 @keyframes modalIn {

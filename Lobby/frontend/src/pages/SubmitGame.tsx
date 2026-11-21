@@ -3,7 +3,7 @@
  * 填一张表 → 待审 → 管理员放行。登记需要登录（账号即开发者身份）。
  */
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Header, Layout } from '../components'
 import { useCatalog } from '../games/catalog'
 import { useAuthStore } from '../store/authStore'
@@ -19,6 +19,7 @@ const PALETTE: [string, string, string][] = [
 
 export default function SubmitGame() {
   const reload = useCatalog((s) => s.reload)
+  const navigate = useNavigate()
   const token = useAuthStore((s) => s.token)
   const user = useAuthStore((s) => s.user)
 
@@ -33,8 +34,6 @@ export default function SubmitGame() {
   const [palette, setPalette] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [doneId, setDoneId] = useState<string | null>(null)
-  const [pending, setPending] = useState(false)
   const [mine, setMine] = useState<
     { id: string; name: string; icon: string; status: string; reviewNote?: string }[]
   >([])
@@ -79,9 +78,9 @@ export default function SubmitGame() {
       })
       const d = await r.json()
       if (!r.ok || d.ok === false) throw new Error(d.error ?? '提交失败')
-      setPending(d.status === 'pending')
-      setDoneId(d.id)
       await reload()
+      // 成功 → 路由跳转到用户中心查看审核状态（页面级导航走路由，不走内部状态页）
+      navigate('/account')
     } catch (err) {
       setError(err instanceof Error ? err.message : '提交失败')
     } finally {
@@ -108,38 +107,6 @@ export default function SubmitGame() {
     )
   }
 
-  if (doneId) {
-    return (
-      <Layout>
-        <Header title="登记成功" showBack />
-        <main className="p-16 text-center">
-          <p className="text-6xl mb-5">{pending ? '⏳' : '🎉'}</p>
-          <p className="text-xl font-extrabold text-gray-900">「{name}」{pending ? '已提交，等待审核' : '已上架！'}</p>
-          <p className="text-gray-500 text-sm mt-2 max-w-md mx-auto leading-relaxed font-medium">
-            {pending
-              ? '管理员通过后它会自动出现在游戏列表里。在下方「我的提交」里可以随时查看状态。'
-              : '它现在出现在游戏列表里，任何访客都能看到并进入。'}
-          </p>
-          <div className="mt-8 flex gap-3 justify-center">
-            {!pending && (
-              <Link to={`/game/${doneId}`} className="btn-primary px-6 py-3 text-sm">
-                查看它的详情页
-              </Link>
-            )}
-            <Link to="/" className="btn-secondary px-6 py-3 text-sm">
-              回游戏列表
-            </Link>
-          </div>
-          <p className="text-xs text-gray-500 mt-10 max-w-md mx-auto leading-relaxed font-medium">
-            想让游戏上报成绩？在游戏页面里加一行
-            <code className="bg-gray-100 border border-gray-300 px-1.5 py-0.5 rounded mx-1">&lt;script src="/lobby-embed.js"&gt;</code>
-            ，并在结算时调用 <code className="bg-gray-100 border border-gray-300 px-1.5 py-0.5 rounded">LobbyEmbed.reportScore(n)</code>
-            （完整契约见大厅 README）。
-          </p>
-        </main>
-      </Layout>
-    )
-  }
 
   return (
     <Layout>

@@ -2,8 +2,8 @@
  * 游戏列表页（/）—— 全宽滚动瓦片墙 + 分类筛选 + 精选横幅。
  * 目录数据来自 /api/games（上架即展示）。点击游戏 → /game/:id 详情页。
  */
-import { useEffect, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useEffect } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Header, Layout } from '../components'
 import { artStyle, useCatalog, type CatalogGame } from '../games/catalog'
 import { useAuthStore } from '../store/authStore'
@@ -85,7 +85,8 @@ export default function GameList() {
   const games = useCatalog((s) => s.games)
   const loaded = useCatalog((s) => s.loaded)
   const load = useCatalog((s) => s.load)
-  const [cat, setCat] = useState('全部')
+  const [catParam, setCatParam] = useSearchParams()
+  const cat = catParam.get('cat') ?? '全部' // 筛选同步 URL：可分享/可后退
 
   useEffect(() => {
     load()
@@ -116,7 +117,7 @@ export default function GameList() {
             {CATS.map((c) => (
               <button
                 key={c}
-                onClick={() => setCat(c)}
+                onClick={() => setCatParam(c === '全部' ? {} : { cat: c })}
                 className={`px-4 py-1.5 rounded-full text-sm font-bold transition-all ${
                   cat === c
                     ? 'bg-[var(--ink)] text-white border-2 border-[var(--ink)] shadow-[3px_3px_0_rgba(20,20,20,0.3)]'

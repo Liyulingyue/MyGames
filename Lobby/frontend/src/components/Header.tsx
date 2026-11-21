@@ -88,7 +88,10 @@ export default function Header({ title = 'MyGames', showBack = false }: HeaderPr
                   🛡️ 审核台
                 </Link>
               )}
-              <span className="inline-flex items-center gap-2.5 px-2 py-1.5 rounded-xl bg-white border-2 border-[var(--ink)] shadow-[3px_3px_0_var(--ink)]">
+              <Link
+                to="/account"
+                className="inline-flex items-center gap-2.5 px-2 py-1.5 rounded-xl bg-white border-2 border-[var(--ink)] shadow-[3px_3px_0_var(--ink)] hover:translate-x-[-1px] hover:translate-y-[-1px] transition-all"
+              >
                 <span className="w-8 h-8 rounded-lg bg-[var(--ink)] text-white font-extrabold flex items-center justify-center text-sm">
                   {user.username.slice(0, 1)}
                 </span>
@@ -98,7 +101,7 @@ export default function Header({ title = 'MyGames', showBack = false }: HeaderPr
                     ADMIN
                   </span>
                 )}
-              </span>
+              </Link>
               <button onClick={() => logout()} className="btn px-3 py-2 rounded-xl text-sm">
                 退出
               </button>

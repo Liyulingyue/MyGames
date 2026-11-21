@@ -4,6 +4,7 @@ import GameList from './pages/GameList'
 import LobbyHub from './pages/LobbyHub'
 import GameDetail from './pages/GameDetail'
 import SubmitGame from './pages/SubmitGame'
+import UserCenter from './pages/UserCenter'
 import Developer from './pages/Developer'
 import AdminReview from './pages/AdminReview'
 import SnakeArena from './pages/games/SnakeArena'
@@ -29,6 +30,7 @@ export default function App() {
         <Route path="/lobby" element={<LobbyHub />} />
         <Route path="/game/:id" element={<GameDetail />} />
         <Route path="/submit-game" element={<SubmitGame />} />
+        <Route path="/account" element={<UserCenter />} />
         <Route path="/developer" element={<Developer />} />
         <Route path="/admin" element={<AdminReview />} />
         <Route path="/admin" element={<AdminReview />} />
