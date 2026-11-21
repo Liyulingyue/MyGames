@@ -18,7 +18,6 @@ export default function PoseSnake1() {
   const [controlMode, setControlMode] = useState<'pose' | 'keyboard'>('pose')
   const [gameStarted, setGameStarted] = useState(false)
   const [gameOver, setGameOver] = useState(false)
-  const [displayMode] = useState<'original' | 'drawing' | 'overlay'>('overlay')
   const [mirrored, setMirrored] = useState(true)
   const [difficulty, setDifficulty] = useState<'casual' | 'standard'>('casual')
   const difficultyRef = useRef<'casual' | 'standard'>('casual')
@@ -257,7 +256,6 @@ export default function PoseSnake1() {
             width={172}
             height={129}
             mirrored={mirrored}
-            displayMode={displayMode}
             compact
           />
           <div className="flex items-center justify-between px-2.5 py-1.5 border-t-2 border-[var(--ink)] bg-white">

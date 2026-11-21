@@ -7,8 +7,8 @@ interface CameraProps {
   enabled?: boolean
   width?: number
   height?: number
+  /** PIP 画面是否镜像（照镜子习惯） */
   mirrored?: boolean
-  displayMode?: 'original' | 'drawing' | 'overlay'
   onPoseResult?: (hasPerson: boolean, landmarks: any[] | null) => void
   /** 紧凑模式：PIP 小窗用，单行状态条替代大状态卡 */
   compact?: boolean
@@ -20,7 +20,6 @@ export default function Camera({
   width = 320,
   height = 240,
   mirrored = true,
-  displayMode = 'overlay',
   onPoseResult,
   compact = false
 }: CameraProps) {
@@ -33,7 +32,8 @@ export default function Camera({
     videoRef,
     onDirectionChange,
     enabled,
-    onPoseResult
+    onPoseResult,
+    mirrored
   )
 
   // compact 模式下每秒刷新一次引擎耗时显示（推理耗时在 ref 里，避免高频 setState）
@@ -132,7 +132,7 @@ export default function Camera({
             />
             <canvas
               ref={canvasRef}
-              className={`absolute ${displayMode !== 'original' ? '' : 'hidden'}`}
+              className="absolute"
               style={{ width, height, objectFit: 'cover' }}
             />
             

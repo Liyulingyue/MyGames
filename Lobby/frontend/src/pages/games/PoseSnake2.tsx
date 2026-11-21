@@ -991,7 +991,6 @@ export default function PoseSnake3D() {
             width={172}
             height={129}
             mirrored={mirrored}
-            displayMode="overlay"
             onPoseResult={handlePoseResult}
             compact
           />

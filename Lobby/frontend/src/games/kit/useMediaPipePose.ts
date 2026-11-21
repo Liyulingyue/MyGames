@@ -60,7 +60,8 @@ type RawLandmark = { x: number; y: number }
 function drawOverlay(
   canvas: HTMLCanvasElement,
   frame: HTMLCanvasElement,
-  landmarks: Array<{ x: number; y: number }> | null
+  landmarks: Array<{ x: number; y: number }> | null,
+  mirrored: boolean
 ) {
   if (canvas.width !== frame.width || canvas.height !== frame.height) {
     canvas.width = frame.width
@@ -70,9 +71,11 @@ function drawOverlay(
   if (!ctx) return
   ctx.save()
   ctx.clearRect(0, 0, canvas.width, canvas.height)
-  // 统一镜像（保持"照镜子"的观看习惯）
-  ctx.scale(-1, 1)
-  ctx.translate(-canvas.width, 0)
+  if (mirrored) {
+    // 统一镜像（保持"照镜子"的观看习惯）
+    ctx.scale(-1, 1)
+    ctx.translate(-canvas.width, 0)
+  }
   ctx.drawImage(frame, 0, 0)
   if (landmarks && landmarks.length) {
     ctx.strokeStyle = '#00FF00'
@@ -100,7 +103,9 @@ export function useMediaPipePose(
   videoRef: React.RefObject<HTMLVideoElement | null>,
   onDirectionChange?: (direction: Direction) => void,
   enabled?: boolean,
-  onPoseResult?: (hasPerson: boolean, landmarks: any[] | null) => void
+  onPoseResult?: (hasPerson: boolean, landmarks: any[] | null) => void,
+  /** PIP 画面是否镜像（照镜子习惯） */
+  mirrored = true
 ) {
   const [poseResult, setPoseResult] = useState<PoseResult>({
     direction: 'idle',
@@ -122,6 +127,11 @@ export function useMediaPipePose(
   }, [onDirectionChange, onPoseResult])
 
   const workerRef = useRef<Worker | null>(null)
+  /** 镜像开关（refs：改 prop 不重建检测管线） */
+  const mirroredRef = useRef(mirrored)
+  useEffect(() => {
+    mirroredRef.current = mirrored
+  }, [mirrored])
   const lastVideoTimeRef = useRef(-1)
   const lastSendRef = useRef(0)
   const inflightRef = useRef(false)
@@ -229,7 +239,7 @@ export function useMediaPipePose(
       // PIP 原子绘制：被检测的那一帧 + 该帧的骨架（构造性对齐）
       const shrink = shrinkCanvasRef.current
       const canvas = canvasRef.current
-      if (shrink && canvas) drawOverlay(canvas, shrink, msg.landmarks ?? null)
+      if (shrink && canvas) drawOverlay(canvas, shrink, msg.landmarks ?? null, mirroredRef.current)
       handleResults(msg.landmarks ?? null)
     }
   }, [handleResults, videoRef])
