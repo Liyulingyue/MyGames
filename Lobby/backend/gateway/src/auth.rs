@@ -61,62 +61,91 @@ pub fn require_admin(
 
 use sha2::{Digest, Sha256};
 
-/// 启动引导：若配置了 ADMIN_USERNAME（+可选 ADMIN_PASSWORD），
-/// 确保该账号存在且为管理员——声明式配置，随部署可重现。
-///
-/// - 账号已存在：仅确保 is_admin=1（密码仅在显式提供 ADMIN_PASSWORD 时更新）
-/// - 账号不存在：创建；未提供密码则生成随机临时密码并打印（提示尽快用 admin CLI 修改）
-pub fn bootstrap_admin_from_env(db: &Db) {
-    let Ok(raw) = std::env::var("ADMIN_USERNAME") else {
-        return;
-    };
-    let username = raw.trim().to_string();
-    if username.is_empty() {
-        return;
-    }
+/// 管理员就位策略（启动时执行一次）：
+/// .env 配置了 ADMIN_USERNAME → 使用该账号：不存在则创建（密码取 ADMIN_PASSWORD，
+/// 缺省则随机生成并打印一次），已存在则提权并按需同步密码；
+/// 未配置 → 平台无任何管理员时自动生成 admin + 随机密码（打印一次）。
+pub fn ensure_admin(db: &Db) {
+    let env_user = std::env::var("ADMIN_USERNAME")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
 
     let conn = db.0.lock().unwrap();
-    let existing = conn
-        .query_row(
-            "SELECT id FROM users WHERE username = ?1",
-            rusqlite::params![username],
-            |r| r.get::<_, i64>(0),
-        )
-        .ok();
 
-    match existing {
-        Some(id) => {
-            let _ = conn.execute(
-                "UPDATE users SET is_admin = 1 WHERE id = ?1",
-                rusqlite::params![id],
-            );
-            if std::env::var("ADMIN_PASSWORD").is_ok() {
-                apply_env_password(&conn, id, username.as_str());
-            }
-            tracing::info!("admin bootstrap: {} (id {}) 确认为管理员", username, id);
-        }
-        None => {
-            let env_pw = std::env::var("ADMIN_PASSWORD").ok().filter(|p| !p.is_empty());
-            let password = env_pw.unwrap_or_else(|| new_dev_key());
-            let Ok(hash) = hash_password(&password) else {
-                return;
-            };
-            if let Err(e) = conn.execute(
-                "INSERT INTO users (username, pass_hash, is_admin, created_at) VALUES (?1, ?2, 1, ?3)",
-                rusqlite::params![username, hash, now_secs() as i64],
-            ) {
-                tracing::error!("bootstrap admin failed: {}", e);
-                return;
-            }
-            let id = conn.last_insert_rowid();
-            if std::env::var("ADMIN_PASSWORD").is_err() {
-                eprintln!(
-                    "\n=== 已创建管理员 {username} (id {id})，临时密码: {password}\n=== 请尽快修改（cargo run -p gateway --bin admin -- set-password {username} <新密码>）\n"
+    // ── env 声明式路径：配置优先 ──
+    if let Some(username) = env_user {
+        let existing = conn
+            .query_row(
+                "SELECT id FROM users WHERE username = ?1",
+                rusqlite::params![username],
+                |r| r.get::<_, i64>(0),
+            )
+            .ok();
+        match existing {
+            Some(id) => {
+                let _ = conn.execute(
+                    "UPDATE users SET is_admin = 1 WHERE id = ?1",
+                    rusqlite::params![id],
                 );
+                if std::env::var("ADMIN_PASSWORD").is_ok() {
+                    apply_env_password(&conn, id, username.as_str());
+                }
+                tracing::info!("admin bootstrap: {} (id {}) 确认为管理员", username, id);
             }
-            tracing::info!("admin bootstrap: {} (id {}) 已创建", username, id);
+            None => {
+                let env_pw = std::env::var("ADMIN_PASSWORD").ok().filter(|p| !p.is_empty());
+                let password = env_pw.unwrap_or_else(|| new_dev_key());
+                let Ok(hash) = hash_password(&password) else {
+                    return;
+                };
+                if let Err(e) = conn.execute(
+                    "INSERT INTO users (username, pass_hash, is_admin, created_at) VALUES (?1, ?2, 1, ?3)",
+                    rusqlite::params![username, hash, now_secs() as i64],
+                ) {
+                    tracing::error!("bootstrap admin failed: {}", e);
+                    return;
+                }
+                let id = conn.last_insert_rowid();
+                if std::env::var("ADMIN_PASSWORD").is_err() {
+                    eprintln!(
+                        "\n=== 已创建管理员 {username} (id {id})，临时密码: {password}\n=== 请尽快修改（cargo run -p gateway --bin admin -- set-password {username} <新密码>）\n"
+                    );
+                }
+                tracing::info!("admin bootstrap: {} (id {}) 已创建", username, id);
+            }
         }
+        return;
     }
+
+    // ── 默认创建路径：平台无管理员时自动生成 admin + 随机密码 ──
+    let admin_count: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM users WHERE is_admin = 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    if admin_count > 0 {
+        return;
+    }
+
+    let password = new_dev_key();
+    let Ok(hash) = hash_password(&password) else {
+        return;
+    };
+    if let Err(e) = conn.execute(
+        "INSERT INTO users (username, pass_hash, is_admin, created_at) VALUES ('admin', ?1, 1, ?2)",
+        rusqlite::params![hash, now_secs() as i64],
+    ) {
+        tracing::error!("create default admin failed: {}", e);
+        return;
+    }
+    drop(conn);
+    eprintln!(
+        "\n=== 首次启动：未配置 ADMIN_USERNAME，已自动创建默认管理员\n=== 账号: admin\n=== 密码: {password}  （仅显示这一次，请登录后尽快修改：\n===   cargo run -p gateway --bin admin -- set-password admin <新密码>）\n"
+    );
+    tracing::info!("default admin created");
 }
 
 /// env 显式提供密码时，同步到账号（声明式配置优先）
