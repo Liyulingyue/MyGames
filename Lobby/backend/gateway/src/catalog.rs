@@ -86,11 +86,11 @@ const BUILTIN: &[BuiltinGame] = &[
         instructions: "[\"站立在摄像头前\",\"挥手控制蛇的移动方向\"]",
     },
     BuiltinGame {
-        id: "pose-snake-2", name: "PoseSnake 2 (任意方向)",
-        description: "连续角度控制 - 左右转向，任意方向移动",
+        id: "pose-snake-2", name: "PoseSnake 3D (第一人称)",
+        description: "3D 第一人称贪吃蛇 - 体感方向盘转向，吃果实变长",
         icon: "🐍", players: "1-1", c1: "#2dd4bf", c2: "#0891b2", cats: "[\"体感\"]",
         kind: "internal", target: "/games/pose-snake-2", room_join: 0, counts: "[1]",
-        instructions: "[\"站立在摄像头前\",\"左手向左转控制蛇向左转\",\"右手向右转控制蛇向右转\"]",
+        instructions: "[\"双手举起当方向盘，倾斜转向\",\"吃发光果实变长\",\"右下角小地图帮你找方向\",\"撞墙结束；标准难度自撞也结束\"]",
     },
     BuiltinGame {
         id: "pose-cars", name: "Pose Cars 3D",

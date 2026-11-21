@@ -2,215 +2,485 @@ import { useEffect, useRef, useState, useCallback } from 'react'
 import { Header, Layout, Camera, GameStartPanel } from '../../components'
 import { startGameLoop } from '../../utils/gameLoop'
 import { sfx } from '../../utils/sfx'
-import { Direction } from '../../hooks/usePoseDetection'
 
-const CANVAS_WIDTH = 800
-const CANVAS_HEIGHT = 800
-const BLOCK_SIZE = 12
-const STEP_SIZE = 8
-const GAME_SPEED = 60
+/**
+ * PoseSnake 3D —— Three.js 第一人称贪吃蛇（懒加载 three）。
+ *
+ * 连续转向（原 PoseSnake2 玩法的 3D 化）：蛇头匀速前进，体感/键盘控制转向率，
+ * 吃发光果实变长，撞墙即止（标准难度撞自己也结束）。追尾镜头贴着蛇头，
+ * 转向时能看到自己的身体甩出去；右下角小地图补全第一人称的方位感。
+ * 推理在 Worker（useMediaPipePose），主循环固定步长（startGameLoop）。
+ */
 
-interface Point {
-  x: number
-  y: number
+const ARENA_HALF = 22 // 场地半宽
+const SPACING = 1.15 // 身体节间距
+const START_BODY = 6
+const MAX_BODY = 50
+const FOOD_COUNT = 6
+const STEP_MS = 1000 / 60
+
+const C = {
+  fog: 0xefe7d6,
+  ground: 0xe9e0cc,
+  grid: 0xd9d0bd,
+  ink: 0x3a352c,
+  snake: 0x22c55e,
+  snakeHead: 0x4ade80,
+  food: 0xc94f4f,
+  foodGlow: 0x5a1208,
 }
 
-export default function PoseSnake2() {
-  const canvasRef = useRef<HTMLCanvasElement>(null)
-  
+interface PathPoint {
+  x: number
+  z: number
+}
+interface FoodSlot {
+  mesh: import('three').Mesh
+  x: number
+  z: number
+}
+
+export default function PoseSnake3D() {
+  const mountRef = useRef<HTMLDivElement>(null)
+  const mapRef = useRef<HTMLCanvasElement>(null)
+
   const [score, setScore] = useState(0)
-  const [, setPlayerName] = useState('')
-  const [controlMode, setControlMode] = useState<'pose' | 'keyboard'>('pose')
   const [gameStarted, setGameStarted] = useState(false)
+  const [gameOver, setGameOver] = useState(false)
+  const [mirrored] = useState(true)
   const [difficulty, setDifficulty] = useState<'casual' | 'standard'>('casual')
   const difficultyRef = useRef<'casual' | 'standard'>('casual')
+  const [controlMode, setControlMode] = useState<'pose' | 'keyboard'>('pose')
 
   useEffect(() => {
     difficultyRef.current = difficulty
   }, [difficulty])
-  
-  const snakeRef = useRef<Point>({ x: CANVAS_WIDTH / 2, y: CANVAS_HEIGHT / 2 })
-  const bodyRef = useRef<Point[]>([{ x: CANVAS_WIDTH / 2, y: CANVAS_HEIGHT / 2 }])
-  const directionRef = useRef(0)
-  const baseDirectionRef = useRef(Math.PI / 2)
-  const foodRef = useRef<Point>({ x: 0, y: 0 })
-  const bodySizeRef = useRef(1)
+
+  // —— 游戏状态（refs）——
+  const headingRef = useRef(Math.PI) // 朝向角（弧度）
+  const posXRef = useRef(0)
+  const posZRef = useRef(8)
+  const steerRef = useRef(0)
+  const steerTargetRef = useRef(0)
+  const scoreRef = useRef(0)
+  const pathRef = useRef<PathPoint[]>([])
   const gameStartedRef = useRef(false)
-  const prevBodyRef = useRef<{ x: number; y: number }[]>([])
+  const gameOverRef = useRef(false)
+  const clockRef = useRef(0)
 
-  const generateFood = useCallback(() => {
-    foodRef.current = {
-      x: Math.random() * (CANVAS_WIDTH - 40) + 20,
-      y: Math.random() * (CANVAS_HEIGHT - 40) + 20
-    }
-  }, [])
+  // —— Three.js refs ——
+  const rendererRef = useRef<import('three').WebGLRenderer | null>(null)
+  const cameraRef = useRef<import('three').PerspectiveCamera | null>(null)
+  const sceneRef = useRef<import('three').Scene | null>(null)
+  const headRef = useRef<import('three').Group | null>(null)
+  const bodyRef = useRef<import('three').Mesh[]>([])
+  const foodsRef = useRef<FoodSlot[]>([])
 
+  // ================= 3D 场景构建 =================
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search)
-    const name = params.get('player') || sessionStorage.getItem('playerName') || 'Player1'
-    setPlayerName(name)
-    generateFood()
-  }, [generateFood])
+    let cancelled = false
+    let cleanup: (() => void) | null = null
 
-  const directionToAngle = (dir: Direction): number => {
-    switch (dir) {
-      case 'left': return -0.3
-      case 'right': return 0.3
-      case 'forward': return 0
-      default: return 0
-    }
-  }
+    ;(async () => {
+      const THREE = await import('three')
+      if (cancelled || !mountRef.current) return
+      const mount = mountRef.current
 
-  const handlePoseDirection = useCallback((dir: Direction) => {
-    if (dir !== 'idle') {
-      directionRef.current = directionToAngle(dir)
+      const scene = new THREE.Scene()
+      scene.background = new THREE.Color(C.fog)
+      scene.fog = new THREE.Fog(C.fog, 30, 110)
+
+      const camera = new THREE.PerspectiveCamera(66, 16 / 9, 0.1, 300)
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true })
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+      renderer.setSize(mount.clientWidth || 800, mount.clientHeight || 600)
+      mount.appendChild(renderer.domElement)
+
+      scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7a5f, 1.15))
+      const sun = new THREE.DirectionalLight(0xffffff, 1.4)
+      sun.position.set(8, 14, 6)
+      scene.add(sun)
+
+      const lam = (color: number) => new THREE.MeshLambertMaterial({ color })
+      const outline = (geo: import('three').BufferGeometry) =>
+        new THREE.LineSegments(new THREE.EdgesGeometry(geo, 25), new THREE.LineBasicMaterial({ color: C.ink }))
+
+      // 地面 + 网格
+      const floor = new THREE.Mesh(new THREE.PlaneGeometry(ARENA_HALF * 2, ARENA_HALF * 2), lam(C.ground))
+      floor.rotation.x = -Math.PI / 2
+      scene.add(floor)
+      const grid = new THREE.GridHelper(ARENA_HALF * 2, 22, C.grid, C.grid)
+      grid.position.y = 0.02
+      scene.add(grid)
+
+      // 四面墨色围墙 + 奶油压顶
+      const wallLen = ARENA_HALF * 2 + 1
+      for (const [w, h, d, x, z] of [
+        [wallLen, 1.5, 0.9, 0, -ARENA_HALF - 0.45],
+        [wallLen, 1.5, 0.9, 0, ARENA_HALF + 0.45],
+        [0.9, 1.5, wallLen, -ARENA_HALF - 0.45, 0],
+        [0.9, 1.5, wallLen, ARENA_HALF + 0.45, 0],
+      ] as Array<[number, number, number, number, number]>) {
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), lam(C.ink))
+        wall.position.set(x, h / 2, z)
+        scene.add(wall)
+        const trim = new THREE.Mesh(new THREE.BoxGeometry(w + 0.1, 0.12, d + 0.1), lam(0xfaf7f0))
+        trim.position.set(x, h + 0.06, z)
+        scene.add(trim)
+      }
+
+      // 蛇头（球 + 眼睛）
+      const head = new THREE.Group()
+      const headGeo = new THREE.SphereGeometry(0.95, 20, 14)
+      const headMesh = new THREE.Mesh(headGeo, lam(C.snakeHead))
+      headMesh.add(outline(headGeo))
+      head.add(headMesh)
+      for (const sx of [-1, 1]) {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), lam(0xffffff))
+        eye.position.set(sx * 0.42, 0.28, 0.72)
+        const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), lam(C.ink))
+        pupil.position.set(0, 0, 0.16)
+        eye.add(pupil)
+        head.add(eye)
+      }
+      scene.add(head)
+
+      // 身体节（对象池，半径渐细）
+      const body: import('three').Mesh[] = []
+      for (let i = 0; i < MAX_BODY; i++) {
+        const r = Math.max(0.45, 0.8 - (i / MAX_BODY) * 0.38)
+        const geo = new THREE.SphereGeometry(r, 16, 12)
+        const mesh = new THREE.Mesh(geo, lam(C.snake))
+        mesh.add(outline(geo))
+        mesh.visible = false
+        scene.add(mesh)
+        body.push(mesh)
+      }
+
+      // 发光果实
+      const foods: FoodSlot[] = []
+      for (let i = 0; i < FOOD_COUNT; i++) {
+        const mesh = new THREE.Mesh(
+          new THREE.SphereGeometry(0.8, 16, 12),
+          new THREE.MeshLambertMaterial({ color: C.food, emissive: C.foodGlow })
+        )
+        scene.add(mesh)
+        foods.push({ mesh, x: 0, z: 0 })
+      }
+
+      rendererRef.current = renderer
+      cameraRef.current = camera
+      sceneRef.current = scene
+      headRef.current = head
+      bodyRef.current = body
+      foodsRef.current = foods
+
+      const onResize = () => {
+        const w = mount.clientWidth
+        const h = mount.clientHeight
+        if (!w || !h) return
+        renderer.setSize(w, h)
+        camera.aspect = w / h
+        camera.updateProjectionMatrix()
+      }
+      window.addEventListener('resize', onResize)
+      onResize()
+
+      cleanup = () => {
+        window.removeEventListener('resize', onResize)
+        scene.traverse((obj) => {
+          const mesh = obj as import('three').Mesh
+          if (mesh.geometry) mesh.geometry.dispose()
+          const m = mesh.material as import('three').Material | import('three').Material[] | undefined
+          if (Array.isArray(m)) m.forEach((mm) => mm.dispose())
+          else m?.dispose()
+        })
+        renderer.dispose()
+        if (renderer.domElement.parentElement === mount) mount.removeChild(renderer.domElement)
+      }
+    })()
+
+    return () => {
+      cancelled = true
+      cleanup?.()
+      rendererRef.current = null
+      sceneRef.current = null
     }
   }, [])
+
+  // ================= 游戏状态机 =================
+  const spawnFood = useCallback((slot: FoodSlot) => {
+    for (let tries = 0; tries < 40; tries++) {
+      const x = (Math.random() * 2 - 1) * (ARENA_HALF - 4)
+      const z = (Math.random() * 2 - 1) * (ARENA_HALF - 4)
+      const dh = Math.hypot(x - posXRef.current, z - posZRef.current)
+      if (dh > 8) {
+        slot.x = x
+        slot.z = z
+        return
+      }
+    }
+    slot.x = (Math.random() * 2 - 1) * (ARENA_HALF - 6)
+    slot.z = (Math.random() * 2 - 1) * (ARENA_HALF - 6)
+  }, [])
+
+  const startGame = useCallback(() => {
+    headingRef.current = Math.PI // 朝 -z 方向出发
+    posXRef.current = 0
+    posZRef.current = 8
+    steerRef.current = 0
+    steerTargetRef.current = 0
+    scoreRef.current = 0
+    pathRef.current = []
+    gameStartedRef.current = true
+    gameOverRef.current = false
+    setScore(0)
+    setGameOver(false)
+    setGameStarted(true)
+    for (const f of foodsRef.current) spawnFood(f)
+  }, [spawnFood])
+
+  const resetGame = useCallback(() => {
+    gameStartedRef.current = false
+    gameOverRef.current = false
+    setScore(0)
+    setGameOver(false)
+    setGameStarted(false)
+  }, [])
+
+  const handlePoseResult = useCallback((hasPerson: boolean, landmarks: any[] | null) => {
+    if (!hasPerson || !landmarks || landmarks.length < 17) {
+      steerTargetRef.current = 0
+      return
+    }
+    const leftWrist = landmarks[15]
+    const rightWrist = landmarks[16]
+    if (!leftWrist || !rightWrist) {
+      steerTargetRef.current = 0
+      return
+    }
+    const dx = rightWrist.x - leftWrist.x
+    const dy = rightWrist.y - leftWrist.y
+    const distance = Math.sqrt(dx * dx + dy * dy)
+
+    // 双手合拢 = 开始游戏
+    if (distance < 0.08) {
+      if (!gameStartedRef.current && !gameOverRef.current) startGame()
+      steerTargetRef.current = 0
+      return
+    }
+    const angle = Math.atan2(dy, dx) - Math.PI / 2
+    steerTargetRef.current = Math.max(-0.35, Math.min(0.35, angle))
+    if (!gameStartedRef.current && !gameOverRef.current && Math.abs(angle) > 0.2) startGame()
+  }, [startGame])
+
+  // ================= 固定步长模拟 =================
+  const update = useCallback((dt: number) => {
+    const scene = sceneRef.current
+    if (!scene) return
+    clockRef.current += dt
+
+    // 待机时蛇在场里慢速遛弯（开始面板背后是活的）
+    if (!gameStartedRef.current || gameOverRef.current) {
+      headingRef.current += Math.sin(clockRef.current * 0.5) * 0.01
+      const fx = Math.sin(headingRef.current)
+      const fz = Math.cos(headingRef.current)
+      posXRef.current = Math.max(-ARENA_HALF + 6, Math.min(ARENA_HALF - 6, posXRef.current + fx * 4 * dt))
+      posZRef.current = Math.max(-ARENA_HALF + 6, Math.min(ARENA_HALF - 6, posZRef.current + fz * 4 * dt))
+      return
+    }
+
+    const casual = difficultyRef.current === 'casual'
+    const speed = casual ? 7 : 11
+    const turnRate = casual ? 2.2 : 2.8
+
+    // 转向平滑 + 前进
+    steerRef.current += (steerTargetRef.current - steerRef.current) * Math.min(1, 10 * dt)
+    headingRef.current -= steerRef.current * turnRate * dt
+    const fx = Math.sin(headingRef.current)
+    const fz = Math.cos(headingRef.current)
+    posXRef.current += fx * speed * dt
+    posZRef.current += fz * speed * dt
+
+    // 路径历史（身体节从历史中采样）
+    const path = pathRef.current
+    path.unshift({ x: posXRef.current, z: posZRef.current })
+    const maxHistory = Math.ceil((MAX_BODY * SPACING) / (speed * dt)) + 20
+    if (path.length > maxHistory) path.length = maxHistory
+
+    // 撞墙
+    if (
+      Math.abs(posXRef.current) > ARENA_HALF - 1.2 ||
+      Math.abs(posZRef.current) > ARENA_HALF - 1.2
+    ) {
+      gameOverRef.current = true
+      setGameOver(true)
+      sfx.crash()
+      return
+    }
+
+    // 吃果实
+    for (const f of foodsRef.current) {
+      if (Math.hypot(f.x - posXRef.current, f.z - posZRef.current) < 1.6) {
+        scoreRef.current += 1
+        setScore(scoreRef.current)
+        sfx.eat()
+        spawnFood(f)
+      }
+    }
+
+    // 自撞（标准难度）：跳过脖颈段
+    if (!casual) {
+      const bodyCount = Math.min(START_BODY + scoreRef.current * 2, MAX_BODY)
+      const stepDist = speed * dt
+      for (let i = 8; i < bodyCount; i++) {
+        const p = path[Math.min(path.length - 1, Math.round((i * SPACING) / stepDist))]
+        if (!p) break
+        if (Math.hypot(p.x - posXRef.current, p.z - posZRef.current) < 1.4) {
+          gameOverRef.current = true
+          setGameOver(true)
+          sfx.crash()
+          return
+        }
+      }
+    }
+  }, [spawnFood])
+
+  // ================= 渲染（追尾镜头 + 小地图）=================
+  const render = useCallback(() => {
+    const renderer = rendererRef.current
+    const camera = cameraRef.current
+    const head = headRef.current
+    if (!renderer || !camera || !head) return
+
+    const casual = difficultyRef.current === 'casual'
+    const heading = headingRef.current
+    const hx = posXRef.current
+    const hz = posZRef.current
+    const fx = Math.sin(heading)
+    const fz = Math.cos(heading)
+    const steer = steerRef.current
+
+    // 蛇头贴地 + 朝向
+    head.position.set(hx, 0.95, hz)
+    head.rotation.y = heading
+
+    // 身体节：沿路径历史采样
+    const path = pathRef.current
+    const playing = gameStartedRef.current && !gameOverRef.current
+    const bodyCount = playing ? Math.min(START_BODY + scoreRef.current * 2, MAX_BODY) : Math.min(START_BODY, MAX_BODY)
+    const stepDist = (casual ? 7 : 11) * (STEP_MS / 1000)
+    for (let i = 0; i < bodyRef.current.length; i++) {
+      const mesh = bodyRef.current[i]
+      if (i >= bodyCount || !path.length) {
+        mesh.visible = false
+        continue
+      }
+      const p = path[Math.min(path.length - 1, Math.round((i * SPACING) / stepDist))]
+      mesh.visible = true
+      mesh.position.set(p.x, Math.max(0.5, 0.8 - (i / MAX_BODY) * 0.35), p.z)
+    }
+
+    // 果实：悬浮旋转
+    const t = clockRef.current
+    for (let i = 0; i < foodsRef.current.length; i++) {
+      const f = foodsRef.current[i]
+      f.mesh.position.set(f.x, 1 + Math.sin(t * 2.2 + i * 1.3) * 0.18, f.z)
+      f.mesh.rotation.y = t * 1.5 + i
+    }
+
+    // 追尾镜头：抬高越过身体，看向蛇头前方；转向侧倾 + 游动起伏
+    camera.position.set(hx - fx * 5.2, 3.6 + Math.sin(t * 8) * 0.06, hz - fz * 5.2)
+    camera.lookAt(hx + fx * 8, 0.3, hz + fz * 8)
+    camera.rotateZ(-steer * 0.08)
+
+    renderer.render(sceneRef.current!, camera)
+
+    // 小地图（右下角）：场地 + 果实 + 身体 + 蛇头朝向
+    const map = mapRef.current
+    const ctx = map?.getContext('2d')
+    if (map && ctx) {
+      const S = map.width
+      const toMap = (wx: number, wz: number): [number, number] => [
+        ((wx + ARENA_HALF) / (ARENA_HALF * 2)) * S,
+        ((wz + ARENA_HALF) / (ARENA_HALF * 2)) * S,
+      ]
+      ctx.clearRect(0, 0, S, S)
+      ctx.fillStyle = 'rgba(250,247,240,0.92)'
+      ctx.fillRect(0, 0, S, S)
+      ctx.strokeStyle = '#3a352c'
+      ctx.lineWidth = 2
+      ctx.strokeRect(1, 1, S - 2, S - 2)
+      ctx.fillStyle = '#c94f4f'
+      for (const f of foodsRef.current) {
+        const [mx, my] = toMap(f.x, f.z)
+        ctx.beginPath()
+        ctx.arc(mx, my, 3, 0, Math.PI * 2)
+        ctx.fill()
+      }
+      ctx.fillStyle = '#22c55e'
+      for (const mesh of bodyRef.current) {
+        if (!mesh.visible) continue
+        const [mx, my] = toMap(mesh.position.x, mesh.position.z)
+        ctx.fillRect(mx - 1.5, my - 1.5, 3, 3)
+      }
+      const [hx2, hz2] = toMap(hx, hz)
+      ctx.fillStyle = '#e8a33d'
+      ctx.save()
+      ctx.translate(hx2, hz2)
+      ctx.rotate(Math.PI - Math.atan2(fz, fx))
+      ctx.beginPath()
+      ctx.moveTo(0, -6)
+      ctx.lineTo(4.5, 5)
+      ctx.lineTo(-4.5, 5)
+      ctx.closePath()
+      ctx.fill()
+      ctx.restore()
+    }
+  }, [])
+
+  // 固定步长主循环（乒乓同款）
+  useEffect(() => {
+    return startGameLoop({
+      getStepMs: () => STEP_MS,
+      update: () => update(STEP_MS / 1000),
+      render,
+    })
+  }, [update, render])
 
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
-    switch (e.key) {
-      case 'ArrowLeft':
-      case 'a':
-      case 'A':
-        directionRef.current = -0.3
-        break
-      case 'ArrowRight':
-      case 'd':
-      case 'D':
-        directionRef.current = 0.3
-        break
+    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
+      steerTargetRef.current = -0.35
+    } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+      steerTargetRef.current = 0.35
+    } else if (e.key === ' ') {
+      steerTargetRef.current = 0
+    }
+  }, [])
+
+  const handleKeyUp = useCallback((e: KeyboardEvent) => {
+    if (['ArrowLeft', 'ArrowRight', 'a', 'A', 'd', 'D'].includes(e.key)) {
+      steerTargetRef.current = 0
     }
   }, [])
 
   useEffect(() => {
     window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [handleKeyDown])
-
-  const render = useCallback((alpha: number) => {
-    const canvas = canvasRef.current
-    if (!canvas) return
-
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-
-    ctx.fillStyle = '#1a1a2e'
-    ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT)
-
-    ctx.strokeStyle = '#2a2a4e'
-    for (let x = 0; x < CANVAS_WIDTH; x += 50) {
-      ctx.beginPath()
-      ctx.moveTo(x, 0)
-      ctx.lineTo(x, CANVAS_HEIGHT)
-      ctx.stroke()
+    window.addEventListener('keyup', handleKeyUp)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+      window.removeEventListener('keyup', handleKeyUp)
     }
-    for (let y = 0; y < CANVAS_HEIGHT; y += 50) {
-      ctx.beginPath()
-      ctx.moveTo(0, y)
-      ctx.lineTo(CANVAS_WIDTH, y)
-      ctx.stroke()
-    }
-
-    // 插值：alpha 由固定步长主循环提供
-    const t = alpha
-    bodyRef.current.forEach((point, i) => {
-      const prev = prevBodyRef.current[i]
-      let px = point.x
-      let py = point.y
-      if (prev && Math.abs(point.x - prev.x) <= STEP_SIZE * 2 && Math.abs(point.y - prev.y) <= STEP_SIZE * 2) {
-        px = prev.x + (point.x - prev.x) * t
-        py = prev.y + (point.y - prev.y) * t
-      }
-      ctx.fillStyle = i === 0 ? '#4ade80' : '#22c55e'
-      ctx.beginPath()
-      ctx.arc(px, py, BLOCK_SIZE, 0, Math.PI * 2)
-      ctx.fill()
-    })
-
-    ctx.fillStyle = '#ef4444'
-    ctx.beginPath()
-    ctx.arc(foodRef.current.x, foodRef.current.y, BLOCK_SIZE, 0, Math.PI * 2)
-    ctx.fill()
-  }, [])
-
-  const tick = useCallback(() => {
-    if (!gameStartedRef.current) return
-    const step = difficultyRef.current === 'casual' ? STEP_SIZE * 0.75 : STEP_SIZE
-
-    // 体感与键盘统一转向：按增量施加（键盘按住 = 持续转向）
-    baseDirectionRef.current += directionRef.current * (controlMode === 'pose' ? 1 : 0.5)
-    directionRef.current = 0
-
-    if (baseDirectionRef.current > 2 * Math.PI) {
-      baseDirectionRef.current -= 2 * Math.PI
-    }
-    if (baseDirectionRef.current < -2 * Math.PI) {
-      baseDirectionRef.current += 2 * Math.PI
-    }
-
-    const dx = Math.cos(baseDirectionRef.current) * step
-    const dy = Math.sin(baseDirectionRef.current) * step
-
-    snakeRef.current.x += dx
-    snakeRef.current.y += dy
-
-    if (snakeRef.current.x >= CANVAS_WIDTH) {
-      snakeRef.current.x -= CANVAS_WIDTH
-    }
-    if (snakeRef.current.x < 0) {
-      snakeRef.current.x += CANVAS_WIDTH
-    }
-    if (snakeRef.current.y >= CANVAS_HEIGHT) {
-      snakeRef.current.y -= CANVAS_HEIGHT
-    }
-    if (snakeRef.current.y < 0) {
-      snakeRef.current.y += CANVAS_HEIGHT
-    }
-
-    const newBody = [...bodyRef.current]
-    for (let i = 0; i < bodySizeRef.current - 1; i++) {
-      newBody[i] = newBody[i + 1]
-    }
-    newBody[bodySizeRef.current - 1] = { ...snakeRef.current }
-
-    const dist = Math.sqrt(
-      Math.pow(snakeRef.current.x - foodRef.current.x, 2) +
-      Math.pow(snakeRef.current.y - foodRef.current.y, 2)
-    )
-
-    if (dist <= BLOCK_SIZE * 2) {
-      newBody.push({ ...snakeRef.current })
-      bodySizeRef.current++
-      setScore(s => s + 1)
-      sfx.eat()
-      generateFood()
-    }
-
-    bodyRef.current = newBody
-  }, [controlMode])
-
-  // 固定步长主循环（乒乓同款架构）
-  useEffect(() => {
-    return startGameLoop({
-      getStepMs: () => (difficultyRef.current === 'casual' ? GAME_SPEED * 1.5 : GAME_SPEED),
-      update: () => tick(),
-      render: (alpha) => render(alpha),
-    })
-  }, [tick])
+  }, [handleKeyDown, handleKeyUp])
 
   return (
     <Layout>
-      <Header title="🎮 PoseSnake 2" showBack />
+      <Header title="🐍 PoseSnake 3D" showBack />
 
-      <main className="relative h-[calc(100vh-72px)] w-full overflow-hidden">
-        <div className="absolute inset-0 flex items-center justify-center bg-[var(--paper)]">
-          <canvas
-            ref={canvasRef}
-            width={800}
-            height={800}
-            className="h-full aspect-square"
-          />
-        </div>
+      <main className="relative h-[calc(100vh-72px)] w-full overflow-hidden bg-[var(--paper)]">
+        {/* 3D 舞台 */}
+        <div ref={mountRef} className="absolute inset-0" />
 
         {/* HUD：得分 */}
         <div className="absolute top-3 left-4 z-20 px-4 py-2 rounded-xl border-2 border-[var(--ink)] bg-white shadow-[3px_3px_0_var(--ink)]">
@@ -238,16 +508,27 @@ export default function PoseSnake2() {
         {/* PIP 摄像头 */}
         <div className="absolute top-3 right-4 z-30 w-44 rounded-2xl border-2 border-[var(--ink)] overflow-hidden shadow-[4px_4px_0_var(--ink)] bg-white">
           <Camera
-            onDirectionChange={handlePoseDirection}
+            onDirectionChange={() => {}}
             enabled={controlMode === 'pose'}
             width={172}
             height={129}
+            mirrored={mirrored}
+            displayMode="overlay"
+            onPoseResult={handlePoseResult}
             compact
           />
           <div className="px-2.5 py-1.5 border-t-2 border-[var(--ink)] bg-white">
-            <span className="text-[10px] font-extrabold text-gray-500">📷 体感镜头 · 挥手转向</span>
+            <span className="text-[10px] font-extrabold text-gray-500">📷 双手握方向盘 · 倾斜转向</span>
           </div>
         </div>
+
+        {/* 小地图 */}
+        <canvas
+          ref={mapRef}
+          width={132}
+          height={132}
+          className="absolute bottom-3 right-4 z-20 rounded-xl border-2 border-[var(--ink)] shadow-[3px_3px_0_var(--ink)]"
+        />
 
         {/* 难度 chip */}
         <div className="absolute bottom-3 left-4 z-20">
@@ -255,19 +536,19 @@ export default function PoseSnake2() {
         </div>
 
         {/* 开始面板 */}
-        {gameStarted === false && (
+        {!gameStarted && (
           <GameStartPanel
             icon="🐍"
-            title="PoseSnake 2 任意方向"
+            title="PoseSnake 3D"
             rules={[
-              '挥手连续转向（左手左转 / 右手右转）',
-              '蛇持续前进，穿墙从另一侧出现',
-              '吃食物变长；本模式无碰撞死亡',
-              '休闲模式速度降低 25%',
+              '双手举起当方向盘：倾斜手臂即转向',
+              '← → / A D 按住转向，松开回正',
+              '吃发光果实变长，右下角小地图帮你找方向',
+              '撞墙结束；标准难度撞到自己的身体也会结束',
             ]}
             modes={[
-              { key: 'pose', label: '📷 体感', desc: '摄像头挥手控制方向', icon: '📷' },
-              { key: 'keyboard', label: '⌨️ 键盘', desc: 'A D / ← → 转向', icon: '⌨️' },
+              { key: 'pose', label: '📷 体感', desc: '摄像头捕捉双手角度', icon: '📷' },
+              { key: 'keyboard', label: '⌨️ 键盘', desc: '← → / A D 转向', icon: '⌨️' },
             ]}
             mode={controlMode}
             onModeChange={(m) => setControlMode(m as 'pose' | 'keyboard')}
@@ -275,18 +556,28 @@ export default function PoseSnake2() {
               value: difficulty,
               onChange: (d) => setDifficulty(d as 'casual' | 'standard'),
               options: [
-                { key: 'casual', label: '🌿 休闲', desc: '速度降低 25%' },
-                { key: 'standard', label: '⚡ 标准', desc: '原始速度' },
+                { key: 'casual', label: '🌿 休闲', desc: '蛇速较慢，可穿过自己身体' },
+                { key: 'standard', label: '⚡ 标准', desc: '蛇速更快，自撞即结束' },
               ],
             }}
-            onStart={() => {
-              gameStartedRef.current = true
-              setGameStarted(true)
-            }}
+            onStart={() => startGame()}
+            startLabel="开始游戏"
           />
+        )}
+
+        {/* 结束覆盖 */}
+        {gameOver && (
+          <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/60">
+            <div className="bg-white border-2 border-[var(--ink)] rounded-3xl shadow-[8px_8px_0_var(--ink)] p-10 text-center">
+              <span className="text-[var(--bad)] font-extrabold text-3xl block mb-4">撞车了!</span>
+              <span className="text-gray-800 text-xl block mb-6 font-bold">得分: {score}</span>
+              <button onClick={resetGame} className="btn-primary px-8 py-3 rounded-xl text-sm">
+                重新开始
+              </button>
+            </div>
+          </div>
         )}
       </main>
     </Layout>
   )
 }
-

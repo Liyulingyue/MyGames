@@ -5,9 +5,11 @@ import { sfx } from '../../utils/sfx'
 
 /**
  * Pose Cars 3D —— Three.js 第一人称飙车（懒加载 three，不拖主包）。
- * 世界沿 +z 向镜头滚动（无限路段循环），玩家车静止在 z=0，
- * 迎面车从 z=-170 逼近；体感/键盘转向、镜头随转向侧倾。
- * 推理在 Worker（useMediaPipePose），主循环固定步长（startGameLoop）——丝滑三件套齐了。
+ *
+ * 世界沿 +z 向镜头滚动：无限路段循环 + 正弦弯道 + 起伏丘陵（Out Run 式）。
+ * 弯道带离心漂移——不反向打方向会被甩出弯道。体感/键盘转向、
+ * 镜头随转向侧倾随坡度俯仰。推理在 Worker（useMediaPipePose），
+ * 主循环固定步长（startGameLoop）——丝滑三件套齐了。
  */
 
 // —— 赛道几何（单位≈米）——
@@ -18,6 +20,12 @@ const SEG_N = 42 // 路段数（循环 420 米）
 const PLAYER_HALF_X = 4.7
 const ENEMY_SPAWN_Z = -170
 const ENEMY_RECYCLE_Z = 16
+
+// —— 弯道 / 丘陵（正弦弯 + 正弦坡，相位随世界滚动推进）——
+const CURVE_AMP = 7
+const CURVE_W = (Math.PI * 2) / 260
+const HILL_AMP = 2.2
+const HILL_W = (Math.PI * 2) / 190
 
 // —— Neo-Brutalism 暖色 ——
 const C = {
@@ -35,6 +43,15 @@ const C = {
   tree: 0x7d9b6a,
 }
 const ENEMY_COLORS = [0xc94f4f, 0x5b54d6, 0x4e9d8c, 0x8a7aa8]
+
+// —— 路径函数：弯道横向偏移 / 丘陵高度（相位挂在 ref 上由 update 推进）——
+let curvePhase = 0
+const roadX = (z: number) => CURVE_AMP * Math.sin((z - curvePhase) * CURVE_W + 1.3)
+const roadY = (z: number) => HILL_AMP * Math.sin((z - curvePhase * 1.0) * HILL_W + 4.1)
+/** 路径朝向角（局部 y 轴旋转）：由相邻采样求切线斜率 */
+const roadYaw = (z: number) => Math.atan2(roadX(z + 1) - roadX(z - 1), 2)
+/** 路径坡度角（局部 x 轴旋转） */
+const roadPitch = (z: number) => -Math.atan2(roadY(z + 1) - roadY(z - 1), 2)
 
 interface EnemySlot {
   group: import('three').Group
@@ -90,8 +107,8 @@ export default function PoseCars() {
       scene.fog = new THREE.Fog(C.fog, 50, 240)
 
       const camera = new THREE.PerspectiveCamera(62, 16 / 9, 0.1, 500)
-      camera.position.set(0, 2.8, 7.5)
-      camera.lookAt(0, 0.9, -12)
+      camera.position.set(0, 2.9, 7.5)
+      camera.lookAt(0, 1, -12)
 
       const renderer = new THREE.WebGLRenderer({ antialias: true })
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
@@ -125,32 +142,37 @@ export default function PoseCars() {
         return mesh
       }
 
-      // 地面（奶油色大平面，远处被雾融进背景）
-      const groundGeo = new THREE.PlaneGeometry(400, 700)
-      const ground = new THREE.Mesh(groundGeo, lam(C.ground))
+      // 远景地平线垫底（路面起伏由地形缎带承载，这层只补视野）
+      const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 700), lam(C.ground))
       ground.rotation.x = -Math.PI / 2
-      ground.position.set(0, -0.04, -200)
+      ground.position.set(0, -1.6, -200)
       scene.add(ground)
 
-      // 无限路段：沥青 + 车道虚线 + 红白路缘石 + 行道树，随世界滚动循环
+      // 无限路段：地形缎带（随弯随坡）+ 沥青 + 车道虚线 + 红白路缘石 + 行道树
       const trunkGeo = new THREE.CylinderGeometry(0.16, 0.24, 1.2, 6)
       const canopyGeo = new THREE.IcosahedronGeometry(1.15, 0)
       const dashGeo = new THREE.BoxGeometry(0.14, 0.02, 5)
-      const asphaltGeo = new THREE.BoxGeometry(ROAD_W, 0.12, SEG_L)
-      const curbGeo = new THREE.BoxGeometry(0.5, 0.16, SEG_L)
+      const terrainGeo = new THREE.BoxGeometry(60, 0.1, SEG_L)
+      const asphaltGeo = new THREE.BoxGeometry(ROAD_W, 0.1, SEG_L)
+      const curbGeo = new THREE.BoxGeometry(0.5, 0.14, SEG_L)
       const segments: import('three').Group[] = []
       for (let i = 0; i < SEG_N; i++) {
         const seg = new THREE.Group()
         seg.position.z = 20 - i * SEG_L
 
+        // 地形缎带（奶油色，跟随弯道与丘陵）
+        const terrain = new THREE.Mesh(terrainGeo, lam(C.ground))
+        terrain.position.y = -0.05
+        seg.add(terrain)
+
         const asphalt = new THREE.Mesh(asphaltGeo, lam(C.road))
-        asphalt.position.y = -0.06
+        asphalt.position.y = 0.05
         seg.add(asphalt)
 
         // 4 条内部车道虚线
         for (const x of [-3.6, -1.2, 1.2, 3.6]) {
           const dash = new THREE.Mesh(dashGeo, lam(C.dash))
-          dash.position.set(x, 0.02, 0)
+          dash.position.set(x, 0.11, 0)
           seg.add(dash)
         }
 
@@ -158,19 +180,19 @@ export default function PoseCars() {
         const curbColor = i % 2 === 0 ? C.curbRed : C.curbCream
         for (const x of [-6.25, 6.25]) {
           const curb = new THREE.Mesh(curbGeo, lam(curbColor))
-          curb.position.set(x, 0, 0)
+          curb.position.set(x, 0.1, 0)
           seg.add(curb)
         }
 
-        // 行道树（冠 + 干，墨线感由 flatShading 呈现）
+        // 行道树（冠 + 干，flatShading 呈现低模感）
         for (const side of [-1, 1]) {
           const tx = side * (9 + Math.random() * 6)
           const tz = (Math.random() - 0.5) * 8
           const tree = new THREE.Group()
           const trunk = new THREE.Mesh(trunkGeo, lam(C.trunk))
-          trunk.position.y = 0.6
+          trunk.position.y = 0.7
           const canopy = new THREE.Mesh(canopyGeo, new THREE.MeshLambertMaterial({ color: C.tree, flatShading: true }))
-          canopy.position.y = 2.0
+          canopy.position.y = 2.1
           tree.add(trunk, canopy)
           tree.position.set(tx, 0, tz)
           seg.add(tree)
@@ -313,14 +335,22 @@ export default function PoseCars() {
     if (!scene) return
     const casual = difficultyRef.current === 'casual'
     const scroll = casual ? 36 : 55
+    const playing = gameStartedRef.current && !gameOverRef.current
+    const speed = playing ? scroll : scroll * 0.35
 
-    // 世界永远在滚动（开始面板背后也是活的）
+    // 世界滚动 + 相位推进（弯道/丘陵形状跟着路走）
+    curvePhase += speed * dt
     for (const seg of segmentsRef.current) {
-      seg.position.z += (gameStartedRef.current && !gameOverRef.current ? scroll : scroll * 0.35) * dt
+      seg.position.z += speed * dt
       if (seg.position.z > 25) seg.position.z -= SEG_N * SEG_L
+      const z = seg.position.z
+      seg.position.x = roadX(z)
+      seg.position.y = roadY(z)
+      seg.rotation.y = roadYaw(z)
+      seg.rotation.x = roadPitch(z)
     }
 
-    if (!gameStartedRef.current || gameOverRef.current) return
+    if (!playing) return
 
     elapsedMsRef.current += dt * 1000
     const secs = Math.floor(elapsedMsRef.current / 1000)
@@ -337,6 +367,13 @@ export default function PoseCars() {
       Math.min(PLAYER_HALF_X, playerXRef.current + steerRef.current * 10 * dt)
     )
 
+    // 离心漂移：弯道把车往外甩，必须反向打方向（休闲减半）
+    const bend = roadX(-12) - roadX(0) // 前方路弯相对当前的路偏移
+    playerXRef.current = Math.max(
+      -PLAYER_HALF_X,
+      Math.min(PLAYER_HALF_X, playerXRef.current - bend * (casual ? 0.5 : 1.1) * dt)
+    )
+
     // 迎面车生成（对象池复用）
     spawnAccRef.current += dt * 1000
     const gap = casual ? 1400 : 850
@@ -347,23 +384,31 @@ export default function PoseCars() {
         slot.active = true
         slot.speed = casual ? 10 + Math.random() * 8 : 18 + Math.random() * 14
         const lane = LANE_CENTERS[Math.floor(Math.random() * LANE_CENTERS.length)]
-        slot.group.position.set(lane + (Math.random() - 0.5) * 1.0, 0, ENEMY_SPAWN_Z)
+        slot.group.position.set(
+          roadX(ENEMY_SPAWN_Z) + lane + (Math.random() - 0.5) * 1.0,
+          roadY(ENEMY_SPAWN_Z) + 0.1,
+          ENEMY_SPAWN_Z
+        )
         slot.group.visible = true
       }
     }
 
-    // 迎面车推进 + 碰撞 + 回收
+    // 迎面车推进（贴合弯道与坡度）+ 碰撞 + 回收
     for (const e of enemiesRef.current) {
       if (!e.active) continue
       const g = e.group
       g.position.z += (scroll + e.speed) * dt
-      if (g.position.z > ENEMY_RECYCLE_Z) {
+      const z = g.position.z
+      if (z > ENEMY_RECYCLE_Z) {
         e.active = false
         g.visible = false
         continue
       }
+      g.position.x = roadX(z) + (g.position.x - roadX(z - (scroll + e.speed) * dt)) // 保持车道横向偏移
+      g.position.y = roadY(z) + 0.1
+      g.rotation.y = roadYaw(z)
       if (
-        Math.abs(g.position.x - playerXRef.current) < 1.9 &&
+        Math.abs(g.position.x - (roadX(0) + playerXRef.current)) < 1.9 &&
         Math.abs(g.position.z) < 3.3
       ) {
         gameOverRef.current = true
@@ -374,7 +419,7 @@ export default function PoseCars() {
     }
   }, [])
 
-  // ================= 渲染（镜头跟随 + 转向侧倾）=================
+  // ================= 渲染（镜头贴合弯道坡度 + 转向侧倾）=================
   const render = useCallback(() => {
     const renderer = rendererRef.current
     const camera = cameraRef.current
@@ -383,13 +428,15 @@ export default function PoseCars() {
 
     const px = playerXRef.current
     const steer = steerRef.current
-    player.position.x = px
-    player.rotation.z = -steer * 0.28 // 车身侧倾
-    player.rotation.y = -steer * 0.15 // 车头微偏
 
-    camera.position.set(px * 0.45, 2.8, 7.5)
-    camera.lookAt(px * 0.75, 0.9, -12)
-    camera.rotateZ(-steer * 0.1) // 镜头侧倾
+    // 玩家车贴路（路面中心 + 横向偏移，随弯随坡）
+    player.position.set(roadX(0) + px, roadY(0) + 0.1, 0)
+    player.rotation.set(roadPitch(0), roadYaw(0) - steer * 0.15, -steer * 0.28)
+
+    // 镜头：跟随路面中心线，看向路上前方一点
+    camera.position.set(roadX(7.5) + px * 0.45, roadY(7.5) + 2.9, 7.5)
+    camera.lookAt(roadX(-14) + px * 0.75, roadY(-14) + 1.0, -14)
+    camera.rotateZ(-steer * 0.1)
 
     renderer.render(sceneRef.current!, camera)
   }, [])
@@ -489,8 +536,8 @@ export default function PoseCars() {
             rules={[
               '双手举起当方向盘：倾斜手臂即转向',
               '← → / A D 按住转向，松开回正',
+              '弯道会把车往外甩——记得反向打方向',
               '第一人称飙车：躲避迎面车流，坚持越久分越高',
-              '休闲模式车流更稀更慢',
             ]}
             modes={[
               { key: 'pose', label: '📷 体感', desc: '摄像头捕捉双手角度', icon: '📷' },
@@ -502,8 +549,8 @@ export default function PoseCars() {
               value: difficulty,
               onChange: (d) => setDifficulty(d as 'casual' | 'standard'),
               options: [
-                { key: 'casual', label: '🌿 休闲', desc: '车流更稀更慢' },
-                { key: 'standard', label: '⚡ 标准', desc: '原始生成频率与车速' },
+                { key: 'casual', label: '🌿 休闲', desc: '车流更稀更慢，漂移减半' },
+                { key: 'standard', label: '⚡ 标准', desc: '原始生成频率、车速与漂移' },
               ],
             }}
             onStart={() => startGame()}
