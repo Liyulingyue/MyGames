@@ -10,8 +10,9 @@ use axum::{
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use protocol::{
-    ErrorPayload, JoinGamePayload, JoinRoomPayload, MatchFoundPayload, MessageType,
-    PeerJoinedPayload, PeerLeftPayload, RoomPlayerInfo, RoomStatePayload, RoomSummary, WSMessage,
+    CreateRoomPayload, ErrorPayload, JoinGamePayload, JoinRoomPayload, MatchFoundPayload,
+    MessageType, PeerJoinedPayload, PeerLeftPayload, RoomPlayerInfo, RoomStatePayload, RoomSummary,
+    WSMessage,
 };
 use std::{collections::HashMap, sync::Arc};
 use tokio::sync::{mpsc, RwLock};
@@ -211,7 +212,7 @@ async fn handle_text(state: &Arc<AppState>, player_id: &str, raw: &[u8]) -> Resu
         }
         MessageType::JoinGame => {
             match serde_json::from_value::<JoinGamePayload>(msg.payload) {
-                Ok(payload) => join_room(state, player_id, payload, None).await,
+                Ok(payload) => join_room(state, player_id, payload, None, false).await,
                 Err(e) => send_error(state, player_id, "bad_join", &e.to_string()).await,
             }
         }
@@ -228,10 +229,31 @@ async fn handle_text(state: &Arc<AppState>, player_id: &str, raw: &[u8]) -> Resu
                             max_players: None,
                         },
                         Some(p.room_id),
+                        false,
                     )
                     .await
                 }
                 Err(e) => send_error(state, player_id, "bad_join_room", &e.to_string()).await,
+            }
+        }
+        MessageType::CreateRoom => {
+            // 显式新建房间（大厅"创建房间"按钮）：跳过匹配复用，建房者即房主
+            match serde_json::from_value::<CreateRoomPayload>(msg.payload) {
+                Ok(p) => {
+                    join_room(
+                        state,
+                        player_id,
+                        JoinGamePayload {
+                            player_name: p.player_name,
+                            game_type: p.game_type,
+                            max_players: p.max_players,
+                        },
+                        None,
+                        true,
+                    )
+                    .await
+                }
+                Err(e) => send_error(state, player_id, "bad_create_room", &e.to_string()).await,
             }
         }
         MessageType::LeaveGame => {
@@ -260,12 +282,14 @@ async fn handle_text(state: &Arc<AppState>, player_id: &str, raw: &[u8]) -> Resu
 }
 
 /// 加入房间。target=None：按 game_type 自动分配未满房间，没有就新建（容量由首位玩家指定）；
-/// target=Some(id)：加入指定房间（"实时房间"加入按钮），不存在/已满则回 error。
+/// target=Some(id)：加入指定房间（"实时房间"加入按钮），不存在/已满则回 error；
+/// force_new=true：跳过复用，强制新建（大厅"创建房间"按钮，建房者即房主）。
 async fn join_room(
     state: &Arc<AppState>,
     player_id: &str,
     payload: JoinGamePayload,
     target: Option<String>,
+    force_new: bool,
 ) {
     // 先退旧房（内部自持锁），再拿 rooms 写锁分房，避免嵌套获取同一把锁
     leave_room(state, player_id).await;
@@ -287,9 +311,13 @@ async fn join_room(
                 )),
             }
         } else {
-            let existing = rooms
-                .values_mut()
-                .find(|r| r.game_type == payload.game_type && r.players.len() < r.max_players);
+            let existing = if force_new {
+                None
+            } else {
+                rooms
+                    .values_mut()
+                    .find(|r| r.game_type == payload.game_type && r.players.len() < r.max_players)
+            };
 
             match existing {
                 Some(r) => {

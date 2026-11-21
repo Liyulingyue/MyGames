@@ -345,7 +345,8 @@ export default function PoseSnake3D() {
       gameId: 'pose-snake-2',
       playerName: myNameRef.current,
       roomId: params.get('room'),
-      maxPlayers: 4,
+      createRoom: params.get('create') === '1',
+      maxPlayers: Number(params.get('max')) || 4,
     })
     mpRef.current = mp
 
@@ -410,6 +411,10 @@ export default function PoseSnake3D() {
         beginMatchRef.current?.()
         return
       }
+      // 晚加入：房间对局已在进行 → 直接进场（不闲置在大厅）
+      if (snap?.phase === 'playing' && !gameStartedRef.current) {
+        beginMatchRef.current?.()
+      }
       // 非主机：应用主机快照（远端蛇 + 果实 + 自己的分数）
       if (isHostRef.current) return
       const me = mpRef.current?.myId()
@@ -453,9 +458,14 @@ export default function PoseSnake3D() {
     }
   }, [])
 
-  // ?room= 直连：自动勾选联机
+  // ?room=（房间列表加入）/ ?create=1（大厅创建房间）：自动勾选联机并直接进入房间大厅
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get('room')) setMpEnabled(true)
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('room') || params.get('create') === '1') {
+      setMpEnabled(true)
+      startMp()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const handlePoseResult = useCallback((hasPerson: boolean, landmarks: any[] | null) => {
@@ -591,6 +601,7 @@ export default function PoseSnake3D() {
             })),
           ]
           mp.sendSnapshot({
+            phase: 'playing',
             snakes,
             foods: foodsRef.current.map((f) => ({ x: +f.x.toFixed(2), z: +f.z.toFixed(2) })),
           })

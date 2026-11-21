@@ -23,7 +23,7 @@ pub struct WSMessage {
 }
 
 /// 消息类型。方向约定：
-/// - 客户端 → 服务端：ping / join_game / leave_game / player_action / game_state / chat
+/// - 客户端 → 服务端：ping / join_game / join_room / create_room / leave_game / player_action / game_state / chat
 /// - 服务端 → 客户端：pong / match_found / peer_joined / peer_left / room_state / peer_action / game_state(转发) / chat(转发) / error
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -32,6 +32,7 @@ pub enum MessageType {
     Pong,
     JoinGame,
     JoinRoom,
+    CreateRoom,
     LeaveGame,
     MatchFound,
     PeerJoined,
@@ -84,6 +85,16 @@ pub struct JoinGamePayload {
 pub struct JoinRoomPayload {
     pub room_id: String,
     pub player_name: String,
+}
+
+/// 客户端 → 服务端：显式新建房间（大厅"创建房间"按钮，跳过匹配复用）。
+/// 建房者即房主（花名册第一位），房间立即出现在 /api/rooms 供他人加入。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateRoomPayload {
+    pub player_name: String,
+    pub game_type: String,
+    #[serde(default)]
+    pub max_players: Option<usize>,
 }
 
 /// 服务端 → 客户端：进房成功（回给发起者本人）。

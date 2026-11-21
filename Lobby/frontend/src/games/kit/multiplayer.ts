@@ -16,8 +16,10 @@ export interface MpSessionOptions {
   /** 目录 id（决定匹配池与房间归属），如 'pose-snake-2' */
   gameId: string
   playerName: string
-  /** 大厅房间列表带来的直连房间 id；无则走匹配 */
+  /** 大厅房间列表带来的直连房间 id；无则走匹配或建房 */
   roomId?: string | null
+  /** 显式建房（跳过匹配复用，建房者即房主） */
+  createRoom?: boolean
   maxPlayers?: number
 }
 
@@ -83,6 +85,8 @@ export function createMpSession(opts: MpSessionOptions): MpSession {
   client.connect()
   if (opts.roomId) {
     client.joinRoom(opts.roomId, { playerName: opts.playerName })
+  } else if (opts.createRoom) {
+    client.createRoom(opts.gameId, { playerName: opts.playerName, maxPlayers: opts.maxPlayers })
   } else {
     client.joinGame(opts.gameId, { playerName: opts.playerName, maxPlayers: opts.maxPlayers })
   }

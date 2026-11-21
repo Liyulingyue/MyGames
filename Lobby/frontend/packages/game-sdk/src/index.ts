@@ -17,6 +17,7 @@ export type MessageType =
   | 'pong'
   | 'join_game'
   | 'join_room'
+  | 'create_room'
   | 'leave_game'
   | 'match_found'
   | 'peer_joined'
@@ -178,6 +179,19 @@ export class LobbyClient {
     this.send({
       msg_type: 'join_room',
       payload: { room_id: roomId, player_name: opts.playerName ?? makeGuestName() },
+    })
+  }
+
+  /** 显式新建房间（大厅"创建房间"按钮）：建房者即房主，房间立即出现在房间列表。 */
+  createRoom(gameType: string, opts: { playerName?: string; maxPlayers?: number } = {}): void {
+    this.lastJoin = { kind: 'game', gameType, maxPlayers: opts.maxPlayers, playerName: opts.playerName }
+    this.send({
+      msg_type: 'create_room',
+      payload: {
+        game_type: gameType,
+        player_name: opts.playerName ?? makeGuestName(),
+        ...(opts.maxPlayers != null ? { max_players: opts.maxPlayers } : {}),
+      },
     })
   }
 
