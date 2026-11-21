@@ -100,6 +100,8 @@ export default function PoseCars() {
   const lastKeyRef = useRef(0)
   const progressRef = useRef(0)
   const padStateRef = useRef<'none' | 'boost' | 'slow'>('none')
+  /** 相机俯角控制：镜头高度（↑↓ 调节，高度越大俯角越陡，越不易晕 3D） */
+  const camHeightRef = useRef(3.9)
 
   // —— Three.js refs ——
   const rendererRef = useRef<import('three').WebGLRenderer | null>(null)
@@ -584,12 +586,13 @@ export default function PoseCars() {
 
     const px = playerXRef.current
     const steer = steerRef.current
+    const camH = camHeightRef.current
 
     player.position.set(roadX(0) + px, roadY(0) + 0.1, 0)
     player.rotation.set(roadPitch(0), roadYaw(0) - steer * 0.15, -steer * 0.28)
 
-    camera.position.set(roadX(7.5) + px * 0.45, roadY(7.5) + 2.9, 7.5)
-    camera.lookAt(roadX(-14) + px * 0.75, roadY(-14) + 1.0, -14)
+    camera.position.set(roadX(7.5) + px * 0.45, roadY(7.5) + camH, 7.5)
+    camera.lookAt(roadX(-14) + px * 0.75, roadY(-14) + 0.9, -14)
     camera.rotateZ(-steer * 0.1)
     // 加速时视野扩张（速度感）
     const targetFov = boostTRef.current > 0 ? 70 : 62
@@ -629,6 +632,12 @@ export default function PoseCars() {
       steerTargetRef.current = -0.35
     } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
       steerTargetRef.current = 0.35
+    } else if (e.key === 'ArrowUp') {
+      // 抬高镜头：俯角更陡，看得更远
+      camHeightRef.current = Math.min(5.8, camHeightRef.current + 0.25)
+    } else if (e.key === 'ArrowDown') {
+      // 压低镜头：贴地更刺激
+      camHeightRef.current = Math.max(2.4, camHeightRef.current - 0.25)
     } else if (e.key === ' ') {
       steerTargetRef.current = 0
     }
@@ -701,8 +710,9 @@ export default function PoseCars() {
         </div>
 
         {/* 难度 chip */}
-        <div className="absolute bottom-3 left-4 z-20">
+        <div className="absolute bottom-3 left-4 z-20 flex items-center gap-2">
           <span className="tag">难度：{difficulty === 'casual' ? '🌿 休闲 · 1.3km' : '⚡ 标准 · 2km'}</span>
+          <span className="tag">👁 ↑ / ↓ 调俯角</span>
         </div>
 
         {/* 开始面板 */}
@@ -712,7 +722,7 @@ export default function PoseCars() {
             title="Pose Cars 3D · 障碍赛"
             rules={[
               '双手举起当方向盘：倾斜手臂即转向',
-              '← → / A D 按住转向，松开回正',
+              '← → / A D 转向，↑ / ↓ 调整镜头俯角（晕 3D 可调高）',
               '踩绿色加速带提速；红色减速带会拖慢你',
               '撞车/擦路缘都会掉速——弯道离心还会把车往外甩',
               '计时冲线：修完全程用时越短越强',
