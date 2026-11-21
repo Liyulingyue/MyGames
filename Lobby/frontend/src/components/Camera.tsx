@@ -10,16 +10,19 @@ interface CameraProps {
   mirrored?: boolean
   displayMode?: 'original' | 'drawing' | 'overlay'
   onPoseResult?: (hasPerson: boolean, landmarks: any[] | null) => void
+  /** 紧凑模式：PIP 小窗用，单行状态条替代大状态卡 */
+  compact?: boolean
 }
 
-export default function Camera({ 
-  onDirectionChange, 
-  enabled = true, 
-  width = 320, 
+export default function Camera({
+  onDirectionChange,
+  enabled = true,
+  width = 320,
   height = 240,
   mirrored = true,
   displayMode = 'overlay',
-  onPoseResult
+  onPoseResult,
+  compact = false
 }: CameraProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const [stream, setStream] = useState<MediaStream | null>(null)
@@ -149,30 +152,42 @@ export default function Camera({
         )}
       </div>
 
-      <div className={`mt-3 w-full p-4 rounded-xl transition-all duration-300 ${directionColors[poseResult.direction]}`}>
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <span className="text-3xl">
-              {poseResult.direction === 'idle' ? '⏸️' :
-               poseResult.direction === 'left' ? '🔄' :
-               poseResult.direction === 'right' ? '🔄' :
-               poseResult.direction === 'forward' ? '➡️' : '❓'}
-            </span>
-            <div>
-              <p className="text-white font-bold text-base">
-                {directionLabels[poseResult.direction]}
-              </p>
-              <p className="text-white/70 text-xs">
-                MediaPipe Pose · 体感控制
-              </p>
+      {compact ? (
+        <div className="mt-1.5 w-full flex items-center justify-between rounded-lg border-2 border-[var(--ink)] bg-white px-2 py-1 shadow-[2px_2px_0_var(--ink)]">
+          <span className="flex items-center gap-1.5 text-[10px] font-extrabold text-gray-600">
+            <span className={`w-2 h-2 rounded-full flex-shrink-0 ${hasPerson ? 'bg-green-500 animate-pulse' : 'bg-red-400'}`} />
+            {directionLabels[poseResult.direction]}
+          </span>
+          <span className="text-[10px] font-extrabold text-gray-400">
+            {error ? '⚠️ 模型失败' : isDetecting ? 'MediaPipe' : '加载中…'}
+          </span>
+        </div>
+      ) : (
+        <div className={`mt-3 w-full p-4 rounded-xl transition-all duration-300 ${directionColors[poseResult.direction]}`}>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <span className="text-3xl">
+                {poseResult.direction === 'idle' ? '⏸️' :
+                 poseResult.direction === 'left' ? '🔄' :
+                 poseResult.direction === 'right' ? '🔄' :
+                 poseResult.direction === 'forward' ? '➡️' : '❓'}
+              </span>
+              <div>
+                <p className="text-white font-bold text-base">
+                  {directionLabels[poseResult.direction]}
+                </p>
+                <p className="text-white/70 text-xs">
+                  MediaPipe Pose · 体感控制
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 text-white/80 text-xs bg-black/30 px-3 py-2 rounded-lg">
+              <span>{mirrored ? '已镜像' : '未镜像'}</span>
             </div>
           </div>
-          
-          <div className="flex items-center gap-2 text-white/80 text-xs bg-black/30 px-3 py-2 rounded-lg">
-            <span>{mirrored ? '已镜像' : '未镜像'}</span>
-          </div>
         </div>
-      </div>
+      )}
     </div>
   )
 }

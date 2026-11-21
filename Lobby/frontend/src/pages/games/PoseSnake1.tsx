@@ -249,6 +249,7 @@ export default function PoseSnake1() {
             height={129}
             mirrored={mirrored}
             displayMode={displayMode}
+            compact
           />
           <div className="flex items-center justify-between px-2.5 py-1.5 border-t-2 border-[var(--ink)] bg-white">
             <span className="text-[10px] font-extrabold text-gray-500">📷 体感镜头</span>

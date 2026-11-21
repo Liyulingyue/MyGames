@@ -242,6 +242,7 @@ export default function PoseSnake2() {
             enabled={controlMode === 'pose'}
             width={172}
             height={129}
+            compact
           />
           <div className="px-2.5 py-1.5 border-t-2 border-[var(--ink)] bg-white">
             <span className="text-[10px] font-extrabold text-gray-500">📷 体感镜头 · 挥手转向</span>
