@@ -81,9 +81,14 @@ export default function PoseSnake3D() {
   // —— 联机（主机权威：主机模拟全场，快照 15Hz 下行；对端输入上行）——
   const [mpEnabled, setMpEnabled] = useState(false)
   const [mpStatus, setMpStatus] = useState<'idle' | 'connecting' | 'matched' | 'error'>('idle')
+  /** 联机阶段：none=未开 / lobby=房间大厅（准备中） / playing=对局 */
+  const [mpPhase, setMpPhase] = useState<'none' | 'lobby' | 'playing'>('none')
   const [mpRoom, setMpRoom] = useState<string | null>(null)
   const [mpCount, setMpCount] = useState(0)
   const [iAmHost, setIAmHost] = useState(false)
+  const [lobbyPlayers, setLobbyPlayers] = useState<Array<{ id: string; name: string; ready: boolean }>>([])
+  const [myReady, setMyReady] = useState(false)
+  const readySetRef = useRef<Set<string>>(new Set())
   const mpRef = useRef<MpSession | null>(null)
   const isHostRef = useRef(false)
   const myNameRef = useRef('玩家')
@@ -279,6 +284,57 @@ export default function PoseSnake3D() {
     setGameStarted(false)
   }, [])
 
+  // —— 房间大厅：准备 / 房主开局（哑中继：client ready 单播给房主，房主聚合广播）——
+  const broadcastLobbyRef = useRef<(() => void) | null>(null)
+  const beginMatchRef = useRef<(() => void) | null>(null)
+
+  const broadcastLobby = useCallback(() => {
+    const players = mpRef.current?.players() ?? []
+    const list = players.map((p) => ({ id: p.id, name: p.name, ready: readySetRef.current.has(p.id) }))
+    setLobbyPlayers(list)
+    mpRef.current?.sendSnapshot({ t: 'lobby', players: list })
+  }, [])
+  broadcastLobbyRef.current = broadcastLobby
+
+  const beginMatch = useCallback(() => {
+    setMpPhase('playing')
+    setMyReady(false)
+    readySetRef.current.clear()
+    setLobbyPlayers([])
+    startGame()
+  }, [startGame])
+  beginMatchRef.current = beginMatch
+
+  /** 房主：全员就绪后可开局 */
+  const hostStart = useCallback(() => {
+    if (!isHostRef.current) return
+    const allReady = lobbyPlayers.length > 0 && lobbyPlayers.every((p) => p.ready)
+    if (!allReady) return
+    mpRef.current?.sendSnapshot({ t: 'start' })
+    beginMatchRef.current?.()
+  }, [lobbyPlayers])
+
+  const toggleReady = useCallback(() => {
+    const me = mpRef.current?.myId()
+    if (!me) return
+    const v = !myReady
+    setMyReady(v)
+    if (isHostRef.current) {
+      if (v) readySetRef.current.add(me)
+      else readySetRef.current.delete(me)
+      broadcastLobby()
+    } else {
+      mpRef.current?.sendInput({ t: 'ready', v })
+    }
+  }, [myReady])
+
+  // 房主在房间大厅阶段每秒广播一次大厅状态（覆盖刚进房漏包的玩家）
+  useEffect(() => {
+    if (mpPhase !== 'lobby' || !iAmHost) return
+    const t = window.setInterval(() => broadcastLobbyRef.current?.(), 1000)
+    return () => window.clearInterval(t)
+  }, [mpPhase, iAmHost])
+
   // —— 联机会话：?room= 直连大厅房间，否则走匹配 ——
   const startMp = useCallback(() => {
     if (mpRef.current) return
@@ -296,6 +352,7 @@ export default function PoseSnake3D() {
     mp.onMatched((roomId) => {
       setMpRoom(roomId)
       setMpStatus('matched')
+      setMpPhase('lobby')
     })
     mp.onPeers((players, host) => {
       isHostRef.current = host
@@ -325,12 +382,34 @@ export default function PoseSnake3D() {
         })
       }
       remoteSnakesRef.current = rebuilt
+      // 房间大厅：修剪准备名单（离场玩家），本地刷新；主机向全员广播大厅状态
+      const alive = new Set(players.map((p) => p.id))
+      readySetRef.current = new Set([...readySetRef.current].filter((id) => alive.has(id)))
+      setLobbyPlayers(players.map((p) => ({ id: p.id, name: p.name, ready: readySetRef.current.has(p.id) })))
+      if (isHostRef.current) broadcastLobbyRef.current?.()
     })
     mp.onInput((from, payload) => {
+      if (payload?.t === 'ready') {
+        // 房主聚合准备状态（哑中继：client→host 单播，host 广播聚合结果）
+        if (payload.v) readySetRef.current.add(from)
+        else readySetRef.current.delete(from)
+        broadcastLobbyRef.current?.()
+        return
+      }
       const rs = remoteSnakesRef.current.get(from)
       if (rs && payload?.t === 'steer') rs.inputSteer = Math.max(-0.35, Math.min(0.35, Number(payload.v) || 0))
     })
     mp.onSnapshot((snap) => {
+      // 房间大厅状态（非主机）：玩家准备列表
+      if (snap?.t === 'lobby') {
+        setLobbyPlayers(snap.players ?? [])
+        return
+      }
+      // 房主下令开局：全员同步进入对局
+      if (snap?.t === 'start') {
+        beginMatchRef.current?.()
+        return
+      }
       // 非主机：应用主机快照（远端蛇 + 果实 + 自己的分数）
       if (isHostRef.current) return
       const me = mpRef.current?.myId()
@@ -396,15 +475,15 @@ export default function PoseSnake3D() {
     const dy = rightWrist.y - leftWrist.y
     const distance = Math.sqrt(dx * dx + dy * dy)
 
-    // 双手合拢 = 开始游戏
+    // 双手合拢 = 开始游戏（仅单人；联机走房间大厅流程，不自动开局）
     if (distance < 0.08) {
-      if (!gameStartedRef.current && !gameOverRef.current) startGame()
+      if (!mpRef.current && !gameStartedRef.current && !gameOverRef.current) startGame()
       steerTargetRef.current = 0
       return
     }
     const angle = Math.atan2(dy, dx) - Math.PI / 2
     steerTargetRef.current = Math.max(-0.35, Math.min(0.35, angle))
-    if (!gameStartedRef.current && !gameOverRef.current && Math.abs(angle) > 0.2) startGame()
+    if (!mpRef.current && !gameStartedRef.current && !gameOverRef.current && Math.abs(angle) > 0.2) startGame()
   }, [startGame])
 
   // ================= 固定步长模拟 =================
@@ -873,7 +952,78 @@ export default function PoseSnake3D() {
         </div>
 
         {/* 开始面板 */}
-        {!gameStarted && (
+        {/* 房间大厅：准备 → 房主开局 */}
+        {mpPhase === 'lobby' && !gameStarted && (
+          <div
+            className="absolute inset-0 z-20 overflow-y-auto flex items-center justify-center p-6"
+            style={{ backgroundColor: 'rgba(250, 247, 240, 0.96)' }}
+          >
+            <div className="w-full max-w-md bg-white rounded-3xl border-2 border-[var(--ink)] shadow-[7px_7px_0_var(--ink)] p-6 modal-in">
+              <div className="flex items-center justify-between mb-1">
+                <h2 className="text-xl font-extrabold">🌐 房间大厅</h2>
+                <span className="tag">房间 {mpRoom?.slice(0, 6)}</span>
+              </div>
+              <p className="text-[11px] text-gray-400 font-bold mb-4">
+                PoseSnake 3D · {iAmHost ? '你是房主 👑' : '等待房主开局'}
+              </p>
+              <ul className="space-y-2 mb-5">
+                {lobbyPlayers.map((p) => (
+                  <li
+                    key={p.id}
+                    className="flex items-center justify-between px-3 py-2.5 rounded-xl border-2 border-[var(--paper)]"
+                  >
+                    <span className="text-sm font-bold text-gray-800">
+                      {p.name}
+                      {p.id === mpRef.current?.myId() && (
+                        <span className="text-[10px] font-extrabold text-[var(--brand)] ml-1">（你）</span>
+                      )}
+                      {p.id === lobbyPlayers[0]?.id && <span className="ml-1">👑</span>}
+                    </span>
+                    <span
+                      className={`text-xs font-extrabold px-2 py-0.5 rounded-lg border-2 border-[var(--ink)] ${
+                        p.ready ? 'bg-[#dcfce7] text-gray-800' : 'bg-white text-gray-400'
+                      }`}
+                    >
+                      {p.ready ? '✓ 已准备' : '未准备'}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  onClick={toggleReady}
+                  className={myReady ? 'btn-secondary w-full py-3 rounded-2xl text-sm' : 'btn-primary w-full py-3 rounded-2xl text-sm'}
+                >
+                  {myReady ? '取消准备' : '✓ 准备'}
+                </button>
+                {iAmHost ? (
+                  <button
+                    onClick={hostStart}
+                    disabled={!(lobbyPlayers.length > 0 && lobbyPlayers.every((p) => p.ready))}
+                    className={`w-full py-3 rounded-2xl text-sm font-extrabold border-2 border-[var(--ink)] transition-all ${
+                      lobbyPlayers.length > 0 && lobbyPlayers.every((p) => p.ready)
+                        ? 'btn-primary'
+                        : 'bg-white text-gray-400 cursor-not-allowed'
+                    }`}
+                  >
+                    🚀 开局
+                  </button>
+                ) : (
+                  <div className="w-full py-3 rounded-2xl text-sm font-extrabold border-2 border-[var(--paper)] text-gray-400 text-center">
+                    等待所有人准备
+                  </div>
+                )}
+              </div>
+              <p className="text-[11px] text-gray-400 mt-4 text-center font-bold">
+                {iAmHost
+                  ? '全员准备后即可开局 · 房间已出现在大厅列表，其他人可加入'
+                  : '你已准备就绪——等待房主按下开局'}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {mpPhase !== 'lobby' && !gameStarted && (
           <GameStartPanel
             icon="🐍"
             title="PoseSnake 3D"
@@ -898,10 +1048,15 @@ export default function PoseSnake3D() {
               ],
             }}
             onStart={() => {
-              if (mpEnabled) startMp()
-              startGame()
+              if (mpEnabled) {
+                // 联机：进入房间大厅（准备 → 房主开局），不直接开局
+                startMp()
+                setMpPhase('lobby')
+              } else {
+                startGame()
+              }
             }}
-            startLabel={mpEnabled ? '进入对战' : '开始游戏'}
+            startLabel={mpEnabled ? '创建房间 / 快速匹配' : '开始游戏'}
             extra={
               <button
                 onClick={() => setMpEnabled((v) => !v)}
