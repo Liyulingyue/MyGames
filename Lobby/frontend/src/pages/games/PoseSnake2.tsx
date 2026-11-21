@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { GameDock } from '../../components'
 import { Camera, GameStartPanel, createMpSession, startGameLoop, sfx, type MpSession } from '../../games/kit'
+import RoomLobbyPanel from '../../components/RoomLobbyPanel'
 import { SettingsRow, SettingsSlider, SettingsSeg, SettingsToggle } from './settings-ui'
 
 /**
@@ -963,75 +964,17 @@ export default function PoseSnake3D() {
         </div>
 
         {/* 开始面板 */}
-        {/* 房间大厅：准备 → 房主开局 */}
+        {/* 房间大厅：平台组件（房间是平台的域），状态由游戏会话注入 */}
         {mpPhase === 'lobby' && !gameStarted && (
-          <div
-            className="absolute inset-0 z-20 overflow-y-auto flex items-center justify-center p-6"
-            style={{ backgroundColor: 'rgba(250, 247, 240, 0.96)' }}
-          >
-            <div className="w-full max-w-md bg-white rounded-3xl border-2 border-[var(--ink)] shadow-[7px_7px_0_var(--ink)] p-6 modal-in">
-              <div className="flex items-center justify-between mb-1">
-                <h2 className="text-xl font-extrabold">🌐 房间大厅</h2>
-                <span className="tag">房间 {mpRoom?.slice(0, 6)}</span>
-              </div>
-              <p className="text-[11px] text-gray-400 font-bold mb-4">
-                PoseSnake 3D · {iAmHost ? '你是房主 👑' : '等待房主开局'}
-              </p>
-              <ul className="space-y-2 mb-5">
-                {lobbyPlayers.map((p) => (
-                  <li
-                    key={p.id}
-                    className="flex items-center justify-between px-3 py-2.5 rounded-xl border-2 border-[var(--paper)]"
-                  >
-                    <span className="text-sm font-bold text-gray-800">
-                      {p.name}
-                      {p.id === mpRef.current?.myId() && (
-                        <span className="text-[10px] font-extrabold text-[var(--brand)] ml-1">（你）</span>
-                      )}
-                      {p.id === lobbyPlayers[0]?.id && <span className="ml-1">👑</span>}
-                    </span>
-                    <span
-                      className={`text-xs font-extrabold px-2 py-0.5 rounded-lg border-2 border-[var(--ink)] ${
-                        p.ready ? 'bg-[#dcfce7] text-gray-800' : 'bg-white text-gray-400'
-                      }`}
-                    >
-                      {p.ready ? '✓ 已准备' : '未准备'}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <div className="grid grid-cols-2 gap-3">
-                <button
-                  onClick={toggleReady}
-                  className={myReady ? 'btn-secondary w-full py-3 rounded-2xl text-sm' : 'btn-primary w-full py-3 rounded-2xl text-sm'}
-                >
-                  {myReady ? '取消准备' : '✓ 准备'}
-                </button>
-                {iAmHost ? (
-                  <button
-                    onClick={hostStart}
-                    disabled={!(lobbyPlayers.length > 0 && lobbyPlayers.every((p) => p.ready))}
-                    className={`w-full py-3 rounded-2xl text-sm font-extrabold border-2 border-[var(--ink)] transition-all ${
-                      lobbyPlayers.length > 0 && lobbyPlayers.every((p) => p.ready)
-                        ? 'btn-primary'
-                        : 'bg-white text-gray-400 cursor-not-allowed'
-                    }`}
-                  >
-                    🚀 开局
-                  </button>
-                ) : (
-                  <div className="w-full py-3 rounded-2xl text-sm font-extrabold border-2 border-[var(--paper)] text-gray-400 text-center">
-                    等待所有人准备
-                  </div>
-                )}
-              </div>
-              <p className="text-[11px] text-gray-400 mt-4 text-center font-bold">
-                {iAmHost
-                  ? '全员准备后即可开局 · 房间已出现在大厅列表，其他人可加入'
-                  : '你已准备就绪——等待房主按下开局'}
-              </p>
-            </div>
-          </div>
+          <RoomLobbyPanel
+            roomId={mpRoom}
+            players={lobbyPlayers}
+            isHost={iAmHost}
+            myId={mpRef.current?.myId() ?? null}
+            onToggleReady={toggleReady}
+            onStart={hostStart}
+            subtitle="PoseSnake 3D"
+          />
         )}
 
         {mpPhase !== 'lobby' && !gameStarted && (
