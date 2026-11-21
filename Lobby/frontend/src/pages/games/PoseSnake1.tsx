@@ -1,9 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
-import { Camera, GameStartPanel, GameDock } from '../../components'
+import { GameDock } from '../../components'
+import { Camera, GameStartPanel, startGameLoop, sfx, type Direction } from '../../games/kit'
 import { SettingsRow, SettingsSeg, SettingsToggle } from './settings-ui'
-import { startGameLoop } from '../../utils/gameLoop'
-import { sfx } from '../../utils/sfx'
-import { Direction } from '../../hooks/usePoseDetection'
 
 const GRID_SIZE = 25
 const GAME_SPEED = 150

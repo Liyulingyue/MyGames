@@ -245,7 +245,7 @@ export function useMediaPipePose(
 
     let worker: Worker
     try {
-      worker = new Worker(new URL('../workers/poseWorker.ts', import.meta.url), { type: 'module' })
+      worker = new Worker(new URL('./poseWorker.ts', import.meta.url), { type: 'module' })
     } catch {
       setError('当前浏览器不支持姿态检测 Worker，请切换键盘模式游玩')
       return

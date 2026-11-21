@@ -175,6 +175,22 @@ busy_timeout = 5000       // 写竞争排队而非报错
 - ❌ 过审游戏的 URL 变更静默生效（必须回待审）
 - ❌ 下发通道承载可执行指令（只传事实与数据，见"控制面白名单"）
 
+## 前端代码边界：平台层 vs 游戏侧
+
+平台（大厅）与内置游戏同住一个前端包，但代码归属必须分层——**平台组件库不收任何游戏 UI**：
+
+| 层 | 位置 | 内容 | 判据 |
+|----|------|------|------|
+| 平台组件 | `frontend/src/components/` | Header / Layout / GameDock / AuthModal——大厅自身的 UI | 被非游戏页面使用 |
+| 平台数据 | `frontend/src/games/catalog.ts` | 目录加载（/api/games）——大厅的数据层 | 被游戏墙/详情/审核台使用 |
+| 游戏侧运行时 | `frontend/src/games/kit/` | Camera / GameStartPanel / 游戏循环 / 音效 / 姿态检测 + Worker | **只被 pages/games/ 使用** |
+| 内置游戏本体 | `frontend/src/pages/games/` | 开机自带的演示游戏（跟随平台发行，但归属游戏侧） | — |
+
+- 设置积木、镜头控制等游戏 UI 归 `pages/games/settings-ui.tsx`——不进平台组件库
+- GameDock 是平台在对局内的**承载位**：菜单本体（导航/账号）是平台的；
+  `settings?: ReactNode` 插槽只渲染游戏注入的内容，平台不感知设置语义
+- 游戏侧运行时未来正式化为 game-kit 包时，`games/kit/` 整目录即第一批住户
+
 ## 控制面白名单（常驻 WS 的权力边界）
 
 撮合上移 + 应用级常驻连接 = 大厅获得对每个在线浏览器的实时触达能力（公告、上下架事实、

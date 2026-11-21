@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { useMediaPipePose } from '../hooks/useMediaPipePose'
-import { Direction } from '../hooks/usePoseDetection'
+import { useMediaPipePose } from './useMediaPipePose'
+import { Direction } from './usePoseDetection'
 
 interface CameraProps {
   onDirectionChange: (direction: Direction) => void

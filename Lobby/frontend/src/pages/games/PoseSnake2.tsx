@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
-import { Camera, GameStartPanel, GameDock } from '../../components'
+import { GameDock } from '../../components'
+import { Camera, GameStartPanel, startGameLoop, sfx } from '../../games/kit'
 import { SettingsRow, SettingsSlider, SettingsSeg, SettingsToggle } from './settings-ui'
-import { startGameLoop } from '../../utils/gameLoop'
-import { sfx } from '../../utils/sfx'
 
 /**
  * PoseSnake 3D —— Three.js 第一人称贪吃蛇（懒加载 three）。
