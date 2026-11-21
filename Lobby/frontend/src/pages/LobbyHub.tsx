@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Header, Layout } from '../components'
 import { useGameStore } from '../store/gameStore'
-import { artStyle, launchPathOf, useCatalog } from '../games/catalog'
+import { artStyle, launchPathOf, maxPlayersOf, useCatalog } from '../games/catalog'
 
 interface LiveRoom {
   id: string
@@ -175,7 +175,7 @@ export default function LobbyHub() {
                 <div className="flex-1 min-w-0">
                   <p className="font-extrabold text-gray-900 truncate">{game.name}</p>
                   <p className="text-xs text-gray-500 mt-0.5 font-semibold">
-                    最多 {game.players} 人 · 你将成为房主（权威主机）
+                    最多 {maxPlayersOf(game)} 人 · 你将成为房主（权威主机）
                   </p>
                 </div>
                 <button

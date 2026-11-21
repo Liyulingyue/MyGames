@@ -19,15 +19,36 @@ export interface CatalogGame {
   path?: string | null
   url?: string | null
   supportsRoomJoin: boolean
-  /** 游戏模式：solo 单机 / multi 多人联机（能力声明） */
-  mode?: 'solo' | 'multi'
-  /** 多人模式最大人数（房间容量由服务端按此钳制） */
-  maxPlayers?: number
+  /** 支持的人数集合（气泡多选；含 ≥2 即多人，仅 [1] 即单机） */
+  playerCounts?: number[]
   instructions?: string[]
   /** 审核状态：approved 已上架 / pending 待审核 / rejected 已驳回 */
   status?: string
   reviewNote?: string
   ownerUserId?: number
+}
+
+/** 人数显示派生：单人 → N人；连续区间 → min-max人；离散 → a/b/c人 */
+export function playersLabel(game: Pick<CatalogGame, 'playerCounts' | 'players'>): string {
+  const counts = (game.playerCounts ?? []).filter((c) => c >= 1 && c <= 8)
+  if (counts.length === 0) return `${game.players}人`
+  if (counts.length === 1) return `${counts[0]}人`
+  const min = counts[0]
+  const max = counts[counts.length - 1]
+  if (max - min === counts.length - 1) return `${min}-${max}人`
+  return counts.join('/') + '人'
+}
+
+/** 是否多人：支持人数中含 ≥2 */
+export function isMulti(game: Pick<CatalogGame, 'playerCounts'>): boolean {
+  return (game.playerCounts ?? []).some((c) => c >= 2)
+}
+
+/** 多人房间容量 = 支持人数最大值 */
+export function maxPlayersOf(game: Pick<CatalogGame, 'playerCounts' | 'players'>): number {
+  const counts = game.playerCounts ?? []
+  const mx = counts.length ? Math.max(...counts) : 1
+  return Math.max(mx, 1)
 }
 
 /** 审核队列条目（管理台） */
