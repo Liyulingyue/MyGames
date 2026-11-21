@@ -177,6 +177,23 @@ pub fn list_my_games(db: &Db, user_id: i64) -> Vec<CatalogGame> {
         .unwrap_or_default()
 }
 
+/// 内置游戏（平台作品）归属平台主管理员：按内置种子 id 列表确定性归属，
+/// 使其"我的作品"能看到并管理内置游戏（普通用户仍只看到自己提交的）。
+/// 每次启动都对齐一次，保证多管理员场景下归属稳定。
+pub fn claim_builtins_for_admin(db: &Db, admin_id: i64) -> usize {
+    let conn = db.0.lock().unwrap();
+    let mut n = 0;
+    for g in BUILTIN {
+        n += conn
+            .execute(
+                "UPDATE games SET owner_user_id = ?1 WHERE id = ?2",
+                rusqlite::params![admin_id, g.id],
+            )
+            .unwrap_or(0);
+    }
+    n
+}
+
 /// GET /api/admin/games：审核队列（待审优先）+ 全部记录
 pub fn list_for_review(db: &Db) -> Vec<ReviewEntry> {
     let conn = db.0.lock().unwrap();

@@ -101,6 +101,13 @@ async fn main() {
     });
     catalog::seed(&state.db);
     auth::ensure_admin(&state.db);
+    // 内置游戏（平台作品）归属平台主管理员 → 其"我的作品"可见可管
+    if let Some(admin_id) = auth::primary_admin_id(&state.db) {
+        let claimed = catalog::claim_builtins_for_admin(&state.db, admin_id);
+        if claimed > 0 {
+            tracing::info!("claimed {} builtin games for admin id {}", claimed, admin_id);
+        }
+    }
 
     let cors = CorsLayer::new()
         .allow_origin(Any)

@@ -57,6 +57,7 @@ export default function Header({ title = 'MyGames', showBack = false }: HeaderPr
             {[
               { to: '/', label: '游戏列表' },
               { to: '/lobby', label: '游戏大厅' },
+              ...(user ? [{ to: '/account', label: '我的作品' }] : []),
             ].map((item) => (
               <NavLink
                 key={item.to}

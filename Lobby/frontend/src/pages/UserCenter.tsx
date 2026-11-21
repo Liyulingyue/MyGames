@@ -116,43 +116,69 @@ export default function UserCenter() {
           )}
         </div>
 
-        {/* 我的提交 */}
+        {/* 我的作品 */}
         <div className="glass-card rounded-3xl p-6 mt-6">
-          <h2 className="font-extrabold text-gray-900 mb-4 flex items-center gap-2">
-            <div className="section-line" /> 我提交的游戏（{mine.length}）
-          </h2>
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="font-extrabold text-gray-900 flex items-center gap-2">
+              <div className="section-line" /> 我的作品（{mine.length}）
+            </h2>
+            <Link to="/developer" className="btn-secondary px-4 py-2 rounded-xl text-xs font-extrabold">
+              ＋ 登记新作品
+            </Link>
+          </div>
           {loading ? (
             <p className="text-gray-400 text-sm">加载中…</p>
           ) : mine.length === 0 ? (
             <p className="text-gray-500 text-sm font-medium">
-              还没有提交过游戏 —— 到{' '}
-              <Link to="/submit-game" className="text-indigo-600 font-bold hover:underline">
-                登记页
+              还没有作品 —— 到{' '}
+              <Link to="/developer" className="text-indigo-600 font-bold hover:underline">
+                开发者中心
               </Link>{' '}
-              上架你的第一款作品。
+              登记你的第一款作品（也可在部署时用 CLI 注册）。
             </p>
           ) : (
-            <div className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {mine.map((g) => (
-                <div key={g.id} className="flex items-center gap-3 border-2 border-[var(--ink)] rounded-xl px-4 py-2.5 bg-white shadow-[2px_2px_0_var(--ink)]">
-                  <div
-                    className="w-10 h-10 rounded-lg border-2 border-[var(--ink)] flex items-center justify-center text-xl flex-shrink-0"
-                    style={{ background: 'var(--paper)' }}
-                  >
-                    {g.icon}
+                <div
+                  key={g.id}
+                  className="rounded-2xl border-2 border-[var(--ink)] bg-white p-4 shadow-[3px_3px_0_var(--ink)] flex flex-col gap-2"
+                >
+                  <div className="flex items-start gap-3">
+                    <span
+                      className="w-11 h-11 rounded-xl border-2 border-[var(--ink)] flex items-center justify-center text-2xl flex-shrink-0 shadow-[2px_2px_0_var(--ink)]"
+                      style={{ background: 'var(--paper)' }}
+                    >
+                      {g.icon}
+                    </span>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-extrabold text-gray-900 truncate">{g.name}</p>
+                      <p className="text-[11px] text-gray-400 font-mono truncate">{g.id}</p>
+                    </div>
+                    <span
+                      className={`px-2.5 py-1 rounded-lg border-2 border-[var(--ink)] text-xs font-extrabold flex-shrink-0 ${
+                        (STATUS_BADGE[g.status] ?? STATUS_BADGE.pending).cls
+                      }`}
+                    >
+                      {(STATUS_BADGE[g.status] ?? STATUS_BADGE.pending).label}
+                    </span>
                   </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-extrabold text-gray-800 truncate">{g.name}</p>
-                    <p className="text-xs text-gray-400 font-mono">{g.id}</p>
+                  {g.reviewNote && (
+                    <p className="text-[11px] text-[var(--bad)] font-bold">审核意见：{g.reviewNote}</p>
+                  )}
+                  <div className="flex gap-2 mt-1">
+                    <Link
+                      to={`/game/${g.id}`}
+                      className="btn-secondary px-3 py-1.5 rounded-lg text-xs font-extrabold"
+                    >
+                      查看详情
+                    </Link>
+                    <Link
+                      to="/developer"
+                      className="px-3 py-1.5 rounded-lg text-xs font-extrabold border-2 border-[var(--ink)] bg-white hover:translate-y-[-1px] transition-all"
+                    >
+                      开发者中心
+                    </Link>
                   </div>
-                  {g.reviewNote && <span className="text-xs text-[var(--bad)] font-bold">{g.reviewNote}</span>}
-                  <span
-                    className={`px-2.5 py-1 rounded-lg border-2 border-[var(--ink)] text-xs font-extrabold flex-shrink-0 ${
-                      (STATUS_BADGE[g.status] ?? STATUS_BADGE.pending).cls
-                    }`}
-                  >
-                    {(STATUS_BADGE[g.status] ?? STATUS_BADGE.pending).label}
-                  </span>
                 </div>
               ))}
             </div>

@@ -65,7 +65,7 @@ use sha2::{Digest, Sha256};
 /// .env 配置了 ADMIN_USERNAME → 使用该账号：不存在则创建（密码取 ADMIN_PASSWORD，
 /// 缺省则随机生成并打印一次），已存在则提权并按需同步密码；
 /// 未配置 → 平台无任何管理员时自动生成 admin + 随机密码（打印一次）。
-pub fn ensure_admin(db: &Db) {
+pub fn ensure_admin(db: &Db) -> Option<i64> {
     let env_user = std::env::var("ADMIN_USERNAME")
         .ok()
         .map(|s| s.trim().to_string())
@@ -92,19 +92,20 @@ pub fn ensure_admin(db: &Db) {
                     apply_env_password(&conn, id, username.as_str());
                 }
                 tracing::info!("admin bootstrap: {} (id {}) 确认为管理员", username, id);
+                return Some(id);
             }
             None => {
                 let env_pw = std::env::var("ADMIN_PASSWORD").ok().filter(|p| !p.is_empty());
                 let password = env_pw.unwrap_or_else(|| new_dev_key());
                 let Ok(hash) = hash_password(&password) else {
-                    return;
+                    return None;
                 };
                 if let Err(e) = conn.execute(
                     "INSERT INTO users (username, pass_hash, is_admin, created_at) VALUES (?1, ?2, 1, ?3)",
                     rusqlite::params![username, hash, now_secs() as i64],
                 ) {
                     tracing::error!("bootstrap admin failed: {}", e);
-                    return;
+                    return None;
                 }
                 let id = conn.last_insert_rowid();
                 if std::env::var("ADMIN_PASSWORD").is_err() {
@@ -113,9 +114,9 @@ pub fn ensure_admin(db: &Db) {
                     );
                 }
                 tracing::info!("admin bootstrap: {} (id {}) 已创建", username, id);
+                return Some(id);
             }
         }
-        return;
     }
 
     // ── 默认创建路径：平台无管理员时自动生成 admin + 随机密码 ──
@@ -127,25 +128,34 @@ pub fn ensure_admin(db: &Db) {
         )
         .unwrap_or(0);
     if admin_count > 0 {
-        return;
+        // 已有管理员：取首个（内置游戏归属用）
+        return conn
+            .query_row(
+                "SELECT id FROM users WHERE is_admin = 1 ORDER BY id ASC LIMIT 1",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+            .ok();
     }
 
     let password = new_dev_key();
     let Ok(hash) = hash_password(&password) else {
-        return;
+        return None;
     };
     if let Err(e) = conn.execute(
         "INSERT INTO users (username, pass_hash, is_admin, created_at) VALUES ('admin', ?1, 1, ?2)",
         rusqlite::params![hash, now_secs() as i64],
     ) {
         tracing::error!("create default admin failed: {}", e);
-        return;
+        return None;
     }
+    let id = conn.last_insert_rowid();
     drop(conn);
     eprintln!(
         "\n=== 首次启动：未配置 ADMIN_USERNAME，已自动创建默认管理员\n=== 账号: admin\n=== 密码: {password}  （仅显示这一次，请登录后尽快修改：\n===   cargo run -p gateway --bin admin -- set-password admin <新密码>）\n"
     );
     tracing::info!("default admin created");
+    Some(id)
 }
 
 /// env 显式提供密码时，同步到账号（声明式配置优先）
@@ -162,6 +172,17 @@ fn apply_env_password(conn: &Connection, user_id: i64, username: &str) {
             tracing::info!("admin password synced from env for {}", username);
         }
     }
+}
+
+/// 平台主管理员 = 最早的管理员账号（内置作品归属用）
+pub fn primary_admin_id(db: &Db) -> Option<i64> {
+    let conn = db.0.lock().unwrap();
+    conn.query_row(
+        "SELECT id FROM users WHERE is_admin = 1 ORDER BY id ASC LIMIT 1",
+        [],
+        |r| r.get::<_, i64>(0),
+    )
+    .ok()
 }
 
 /// 生成开发者 Key：dk_ 前缀 + 64 位十六进制
