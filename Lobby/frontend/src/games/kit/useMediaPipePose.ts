@@ -14,8 +14,8 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { Direction } from './usePoseDetection'
 
-/** 检测最小间隔（ms）：摄像头一般 30fps，33ms 间隔即"每个新帧最多测一次" */
-const MIN_DETECT_INTERVAL = 33
+/** 检测最小间隔（ms）：16ms = 每个 rAF 都可送测（实际速率由摄像头 30fps 限定） */
+const MIN_DETECT_INTERVAL = 16
 
 /** 33 点模型的骨架连接（手绘，替代 drawing_utils） */
 const CONNECTIONS: Array<[number, number]> = [

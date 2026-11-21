@@ -547,7 +547,7 @@ export default function PoseSnake3D() {
     const turnRate = casual ? 2.2 : 2.8
 
     // 转向平滑 + 前进
-    steerRef.current += (steerTargetRef.current - steerRef.current) * Math.min(1, 10 * dt)
+    steerRef.current += (steerTargetRef.current - steerRef.current) * Math.min(1, 18 * dt)
     headingRef.current -= steerRef.current * turnRate * dt
     const fx = Math.sin(headingRef.current)
     const fz = Math.cos(headingRef.current)

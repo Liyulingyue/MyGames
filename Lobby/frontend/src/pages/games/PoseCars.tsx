@@ -477,7 +477,7 @@ export default function PoseCars() {
     if (!playing) return
 
     // —— 转向平滑 + 横移 ——
-    steerRef.current += (steerTargetRef.current - steerRef.current) * Math.min(1, 10 * dt)
+    steerRef.current += (steerTargetRef.current - steerRef.current) * Math.min(1, 18 * dt)
     playerXRef.current = Math.max(
       -PLAYER_HALF_X,
       Math.min(PLAYER_HALF_X, playerXRef.current + steerRef.current * 10 * dt)
