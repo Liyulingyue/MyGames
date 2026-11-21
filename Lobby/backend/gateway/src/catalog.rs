@@ -65,13 +65,6 @@ struct BuiltinGame {
 
 const BUILTIN: &[BuiltinGame] = &[
     BuiltinGame {
-        id: "snake-arena", name: "Snake Arena 竞技场",
-        description: "多人实时贪吃蛇 - 主机权威联机，吃食物、躲蛇身，90 秒决胜负",
-        icon: "🕹️", players: "1-4", c1: "#38bdf8", c2: "#2563eb", cats: "[\"多人\"]",
-        kind: "internal", target: "/games/snake-arena", room_join: 1, counts: "[1,2,3,4]",
-        instructions: "[\"方向键 / WASD 控制转向\",\"吃食物得分，撞墙撞蛇会死亡\",\"90 秒一局，死后 2 秒复活\",\"房主是权威主机，其他人输入经大厅中继\",\"支持单人练习，也可以开房间真人对战\"]",
-    },
-    BuiltinGame {
         id: "pingpong", name: "体感乒乓 3D",
         description: "第一人称体感乒乓 - 独立部署的 Three.js + MediaPipe 游戏，经嵌入契约进场",
         icon: "🏓", players: "1", c1: "#34d399", c2: "#0d9488", cats: "[\"体感\",\"外接\"]",
@@ -100,25 +93,11 @@ const BUILTIN: &[BuiltinGame] = &[
         instructions: "[\"站立在摄像头前\",\"左手向左转控制蛇向左转\",\"右手向右转控制蛇向右转\"]",
     },
     BuiltinGame {
-        id: "pose-match", name: "Pose Match",
-        description: "摆出指定姿势，匹配即得分",
-        icon: "🎯", players: "1", c1: "#facc15", c2: "#ea580c", cats: "[\"体感\"]",
-        kind: "internal", target: "/games/pose-match", room_join: 0, counts: "[1]",
-        instructions: "[\"屏幕显示目标姿势\",\"玩家摆出相同姿势\",\"匹配度达到 80% 即得分\"]",
-    },
-    BuiltinGame {
         id: "pose-cars", name: "Pose Cars",
         description: "飙车躲避游戏，考验反应速度",
         icon: "🏎️", players: "1-2", c1: "#f87171", c2: "#ea580c", cats: "[\"体感\"]",
         kind: "internal", target: "/games/pose-cars", room_join: 0, counts: "[1]",
         instructions: "[\"使用左右手控制左右移动\",\"躲避对面来车\",\"坚持越久分数越高\"]",
-    },
-    BuiltinGame {
-        id: "rl-battle", name: "RL Battle",
-        description: "AI 强化学习对战，极限思考",
-        icon: "🤖", players: "2-4", c1: "#a78bfa", c2: "#4f46e5", cats: "[\"多人\"]",
-        kind: "internal", target: "/games/rl-battle", room_join: 0, counts: "[1]",
-        instructions: "[\"与 AI 进行对战\",\"思考每一步策略\",\"击败 AI 获得胜利\"]",
     },
 ];
 
