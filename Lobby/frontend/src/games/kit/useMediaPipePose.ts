@@ -52,41 +52,46 @@ export interface EngineInfo {
 
 type RawLandmark = { x: number; y: number }
 
-function drawSkeleton(
+/**
+ * PIP 显示"被检测的那一帧"+ 骨架：两者同源绘制，骨架与画面人物
+ * 构造性对齐（不依赖管线时序，检测结果突发/延迟都不会错位）。
+ * 背景为送检的降采样帧（256×192），canvas 尺寸随帧对齐。
+ */
+function drawOverlay(
   canvas: HTMLCanvasElement,
-  videoW: number,
-  videoH: number,
-  landmarks: Array<{ x: number; y: number }>
+  frame: HTMLCanvasElement,
+  landmarks: Array<{ x: number; y: number }> | null
 ) {
-  canvas.width = videoW
-  canvas.height = videoH
+  if (canvas.width !== frame.width || canvas.height !== frame.height) {
+    canvas.width = frame.width
+    canvas.height = frame.height
+  }
   const ctx = canvas.getContext('2d')
   if (!ctx) return
-  ctx.clearRect(0, 0, canvas.width, canvas.height)
-  if (!landmarks || landmarks.length === 0) return
-
   ctx.save()
-  // 视频经 CSS 镜像显示，骨架同步镜像才能对上
+  ctx.clearRect(0, 0, canvas.width, canvas.height)
+  // 统一镜像（保持"照镜子"的观看习惯）
   ctx.scale(-1, 1)
   ctx.translate(-canvas.width, 0)
-
-  ctx.strokeStyle = '#00FF00'
-  ctx.lineWidth = 2
-  for (const [a, b] of CONNECTIONS) {
-    const pa = landmarks[a]
-    const pb = landmarks[b]
-    if (!pa || !pb) continue
-    ctx.beginPath()
-    ctx.moveTo(pa.x * canvas.width, pa.y * canvas.height)
-    ctx.lineTo(pb.x * canvas.width, pb.y * canvas.height)
-    ctx.stroke()
-  }
-
-  ctx.fillStyle = '#FF0000'
-  for (const p of landmarks) {
-    ctx.beginPath()
-    ctx.arc(p.x * canvas.width, p.y * canvas.height, 3, 0, Math.PI * 2)
-    ctx.fill()
+  ctx.drawImage(frame, 0, 0)
+  if (landmarks && landmarks.length) {
+    ctx.strokeStyle = '#00FF00'
+    ctx.lineWidth = 2
+    for (const [a, b] of CONNECTIONS) {
+      const pa = landmarks[a]
+      const pb = landmarks[b]
+      if (!pa || !pb) continue
+      ctx.beginPath()
+      ctx.moveTo(pa.x * canvas.width, pa.y * canvas.height)
+      ctx.lineTo(pb.x * canvas.width, pb.y * canvas.height)
+      ctx.stroke()
+    }
+    ctx.fillStyle = '#FF0000'
+    for (const p of landmarks) {
+      ctx.beginPath()
+      ctx.arc(p.x * canvas.width, p.y * canvas.height, 3, 0, Math.PI * 2)
+      ctx.fill()
+    }
   }
   ctx.restore()
 }
@@ -117,13 +122,6 @@ export function useMediaPipePose(
   }, [onDirectionChange, onPoseResult])
 
   const workerRef = useRef<Worker | null>(null)
-  /** 最近两次检测结果（供插值绘制，骨架与视频同帧率平滑） */
-  const smoothRef = useRef<{
-    prev: Array<{ x: number; y: number }> | null
-    cur: Array<{ x: number; y: number }> | null
-    tPrev: number
-    tCur: number
-  }>({ prev: null, cur: null, tPrev: 0, tCur: 0 })
   const lastVideoTimeRef = useRef(-1)
   const lastSendRef = useRef(0)
   const inflightRef = useRef(false)
@@ -228,17 +226,10 @@ export function useMediaPipePose(
     }
     if (msg.type === 'result') {
       engineRef.current.lastMs = msg.ms ?? 0
-      // 骨架改由插值绘制循环渲染（60fps 平滑）；这里只更新样本与游戏回调
-      const sm = smoothRef.current
-      sm.prev = sm.cur
-      sm.tPrev = sm.tCur
-      sm.cur = (msg.landmarks as Array<{ x: number; y: number }> | null) ?? null
-      sm.tCur = performance.now()
-      if (!msg.landmarks) {
-        const canvas = canvasRef.current
-        const ctx = canvas?.getContext('2d')
-        if (canvas && ctx) ctx.clearRect(0, 0, canvas.width, canvas.height)
-      }
+      // PIP 原子绘制：被检测的那一帧 + 该帧的骨架（构造性对齐）
+      const shrink = shrinkCanvasRef.current
+      const canvas = canvasRef.current
+      if (shrink && canvas) drawOverlay(canvas, shrink, msg.landmarks ?? null)
       handleResults(msg.landmarks ?? null)
     }
   }, [handleResults, videoRef])
@@ -326,34 +317,6 @@ export function useMediaPipePose(
     raf = requestAnimationFrame(loop)
     return () => cancelAnimationFrame(raf)
   }, [enabled, videoRef])
-
-  // 骨架插值绘制：检测结果 25-30fps 且可能突发到达，视频却是 60fps 连续流——
-  // 若只在"结果到达的瞬间"重画骨架，消息一延迟骨架就冻结、消息突发就跳帧。
-  // 每个渲染帧在最近两次检测结果之间插值，骨架与视频一样顺滑。
-  useEffect(() => {
-    if (!enabled) return
-    let raf = 0
-    function drawLoop(now: number) {
-      raf = requestAnimationFrame(drawLoop)
-      const canvas = canvasRef.current
-      const sm = smoothRef.current
-      if (!canvas || !sm.cur) return
-      const video = videoRef.current
-      const w = video?.videoWidth || 640
-      const h = video?.videoHeight || 480
-      const span = Math.max(16, sm.tCur - sm.tPrev)
-      const alpha = Math.max(0, Math.min(1, (now - sm.tPrev) / span))
-      const cur = sm.cur
-      const prev = sm.prev
-      const pts =
-        prev && prev.length === cur.length
-          ? cur.map((c, i) => ({ x: prev[i].x + (c.x - prev[i].x) * alpha, y: prev[i].y + (c.y - prev[i].y) * alpha }))
-          : cur
-      drawSkeleton(canvas, w, h, pts)
-    }
-    raf = requestAnimationFrame(drawLoop)
-    return () => cancelAnimationFrame(raf)
-  }, [enabled, canvasRef, videoRef])
 
   return {
     poseResult,
