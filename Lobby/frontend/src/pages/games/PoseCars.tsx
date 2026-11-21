@@ -41,6 +41,7 @@ export default function PoseCars() {
   const timerRef = useRef<number | null>(null)
   const lastTimeRef = useRef(0)
   const steerAngleRef = useRef(0)
+  const steerTargetRef = useRef(0)
   const startTimeRef = useRef(0)
   const lastEnemySpawnRef = useRef(0)
 
@@ -99,7 +100,7 @@ export default function PoseCars() {
     }
 
     const angle = Math.atan2(dy, dx) - Math.PI / 2
-    steerAngleRef.current = angle
+    steerTargetRef.current = angle
     setSteerAngle(angle)
 
     if (!gameStarted && !gameOver && Math.abs(angle) > 0.2) {
@@ -189,6 +190,8 @@ export default function PoseCars() {
     if (timestamp - lastTimeRef.current >= 16) {
       lastTimeRef.current = timestamp
 
+      // 转向平滑：每帧向目标角度趋近 25%
+      steerAngleRef.current += (steerTargetRef.current - steerAngleRef.current) * 0.25
       const angle = steerAngleRef.current
       playerCarRef.current.x += angle * 8
 
@@ -243,11 +246,11 @@ export default function PoseCars() {
 
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
     if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
-      steerAngleRef.current = -0.35
+      steerTargetRef.current = -0.35
     } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
-      steerAngleRef.current = 0.35
+      steerTargetRef.current = 0.35
     } else if (e.key === ' ') {
-      steerAngleRef.current = 0
+      steerTargetRef.current = 0
     }
   }, [])
 

@@ -43,6 +43,7 @@ export function useMediaPipePose(
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const lastArmStateRef = useRef<'left' | 'right' | 'idle'>('idle')
   const lastLandmarksRef = useRef<any[] | null>(null)
+  const lastEmittedRef = useRef<{ direction: Direction; hasPerson: boolean }>({ direction: 'idle', hasPerson: false })
 
   const setCanvasRef = useCallback((el: HTMLCanvasElement | null) => {
     canvasRef.current = el
@@ -86,7 +87,11 @@ export function useMediaPipePose(
 
       pose.onResults((results: any) => {
         if (!results.poseLandmarks) {
-          setPoseResult(prev => ({ ...prev, hasPerson: false, direction: 'idle' }))
+          // 状态去重：仅在变化时 setState（每 100ms 一帧，无变化不触发 React 渲染）
+          if (lastEmittedRef.current.hasPerson) {
+            lastEmittedRef.current = { direction: 'idle', hasPerson: false }
+            setPoseResult(prev => ({ ...prev, hasPerson: false, direction: 'idle' }))
+          }
           onDirectionChange?.('idle')
           onPoseResult?.(false, null)
           lastArmStateRef.current = 'idle'
@@ -176,12 +181,16 @@ export function useMediaPipePose(
           lastArmStateRef.current = 'idle'
         }
 
-        setPoseResult({
-          direction,
-          timestamp: Date.now(),
-          hasPerson: true,
-          keypoints: landmarks
-        })
+        // 状态去重：direction/hasPerson 变化才 setState；landmarks 经 onPoseResult 每帧直达
+        if (lastEmittedRef.current.direction !== direction || !lastEmittedRef.current.hasPerson) {
+          lastEmittedRef.current = { direction, hasPerson: true }
+          setPoseResult({
+            direction,
+            timestamp: Date.now(),
+            hasPerson: true,
+            keypoints: landmarks
+          })
+        }
 
         onDirectionChange?.(direction)
         onPoseResult?.(true, landmarks)

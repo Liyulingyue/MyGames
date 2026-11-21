@@ -172,16 +172,15 @@ export default function PoseSnake2() {
     if (timestamp - lastTimeRef.current >= frame) {
       lastTimeRef.current = timestamp
 
-      if (controlMode === 'pose') {
-        baseDirectionRef.current += directionRef.current
-        directionRef.current = 0
-        
-        if (baseDirectionRef.current > 2 * Math.PI) {
-          baseDirectionRef.current -= 2 * Math.PI
-        }
-        if (baseDirectionRef.current < -2 * Math.PI) {
-          baseDirectionRef.current += 2 * Math.PI
-        }
+      // 体感与键盘统一转向：按增量施加（键盘按住 = 持续转向）
+      baseDirectionRef.current += directionRef.current * (controlMode === 'pose' ? 1 : 0.5)
+      directionRef.current = 0
+
+      if (baseDirectionRef.current > 2 * Math.PI) {
+        baseDirectionRef.current -= 2 * Math.PI
+      }
+      if (baseDirectionRef.current < -2 * Math.PI) {
+        baseDirectionRef.current += 2 * Math.PI
       }
 
       const dx = Math.cos(baseDirectionRef.current) * step

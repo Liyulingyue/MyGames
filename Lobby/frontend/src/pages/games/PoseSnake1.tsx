@@ -31,6 +31,7 @@ export default function PoseSnake1() {
   
   const snakeRef = useRef<Point>({ x: Math.floor(GRID_SIZE / 2), y: Math.floor(GRID_SIZE / 2) })
   const bodyRef = useRef<Point[]>([{ x: Math.floor(GRID_SIZE / 2), y: Math.floor(GRID_SIZE / 2) }])
+  const prevBodyRef = useRef<Point[]>([])
   const directionRef = useRef<Point>({ x: 1, y: 0 })
   const foodRef = useRef<Point>({ x: 15, y: 15 })
   const bodySizeRef = useRef(1)
@@ -134,9 +135,19 @@ export default function PoseSnake1() {
       ctx.stroke()
     }
 
+    // 插值：格子间平滑滑动（穿墙/增长时跳过插值避免瞬移假象）
+    const speed = difficultyRef.current === 'casual' ? 260 : GAME_SPEED
+    const t = Math.min(1, (performance.now() - lastTimeRef.current) / speed)
     bodyRef.current.forEach((point, i) => {
+      const prev = prevBodyRef.current[i]
+      let px = point.x
+      let py = point.y
+      if (prev && Math.abs(point.x - prev.x) <= 1 && Math.abs(point.y - prev.y) <= 1) {
+        px = prev.x + (point.x - prev.x) * t
+        py = prev.y + (point.y - prev.y) * t
+      }
       ctx.fillStyle = i === 0 ? '#4ade80' : '#22c55e'
-      ctx.fillRect(point.x * cellSize + 1, point.y * cellSize + 1, cellSize - 2, cellSize - 2)
+      ctx.fillRect(px * cellSize + 1, py * cellSize + 1, cellSize - 2, cellSize - 2)
     })
 
     ctx.fillStyle = '#ef4444'
