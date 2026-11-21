@@ -51,6 +51,7 @@ function GameTile({ game, index, onOpen }: { game: CatalogGame; index: number; o
     >
       <div className="tile-art relative h-32 flex items-center justify-center" style={artStyle(game)}>
         <div className="absolute inset-0 bg-grid opacity-40" />
+        <div className="absolute inset-0 bg-white/25" />
         <span className="game-icon text-5xl drop-shadow-md relative z-10">{game.icon}</span>
         <span className="absolute top-2 right-2 px-2 py-0.5 rounded-md border-2 border-[var(--ink)] bg-white text-[11px] font-extrabold">
           {game.players}人
