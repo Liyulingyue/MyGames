@@ -1,9 +1,11 @@
 import { type ReactNode } from 'react'
 
 /**
- * GameSettings —— 内置游戏设置面板的积木组件。
- * 由 GameDock 弹层承载（对局中点 🎮 → ⚙️ 设置），不单独成页：
- * 打断沉浸的配置页是独立站形态，内置游戏的配置长在大厅入口上。
+ * 设置积木（游戏侧组件，非平台组件）——内置游戏的设置面板拼装件。
+ *
+ * 边界：Lobby 平台只提供 GameDock 承载位；设置的内容与积木都归游戏所有，
+ * 因此这份文件放在 pages/games/ 而不是 components/。由 GameDock 弹层承载
+ * （对局中点 🎮 → ⚙️ 设置），不单独成页：打断沉浸的配置页是独立站形态。
  */
 
 export function SettingsRow({ label, children }: { label: string; children: ReactNode }) {

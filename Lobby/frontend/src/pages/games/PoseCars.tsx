@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
-import { Camera, GameStartPanel, GameDock, SettingsRow, SettingsSlider, SettingsSeg, SettingsToggle } from '../../components'
+import { Camera, GameStartPanel, GameDock } from '../../components'
+import { SettingsRow, SettingsSlider, SettingsSeg, SettingsToggle } from './settings-ui'
 import { startGameLoop } from '../../utils/gameLoop'
 import { sfx } from '../../utils/sfx'
 
