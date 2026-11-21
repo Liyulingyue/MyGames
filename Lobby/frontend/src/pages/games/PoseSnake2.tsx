@@ -386,8 +386,29 @@ export default function PoseSnake3D() {
         if (pts.length >= 2) {
           const curve = new T.CatmullRomCurve3(pts)
           const segs = Math.min(120, Math.max(16, pts.length * 2))
+          const RADIAL = 10
+          const geo = new T.TubeGeometry(curve, segs, 0.78, RADIAL, false)
+          // 尾尖渐细：60% 处开始向尾部平滑收窄（逐环向环心收缩，尖端约剩 1/5 半径）
+          const pos = geo.attributes.position as import('three').BufferAttribute
+          const rings = segs + 1
+          for (let ring = 0; ring < rings; ring++) {
+            const t = ring / segs // 0=蛇头, 1=尾尖
+            const f = t < 0.6 ? 1 : 1 - 0.8 * Math.pow((t - 0.6) / 0.4, 1.5)
+            if (f === 1) continue
+            let cx = 0, cy = 0, cz = 0
+            for (let k = 0; k <= RADIAL; k++) {
+              const idx = ring * (RADIAL + 1) + k
+              cx += pos.getX(idx); cy += pos.getY(idx); cz += pos.getZ(idx)
+            }
+            cx /= RADIAL + 1; cy /= RADIAL + 1; cz /= RADIAL + 1
+            for (let k = 0; k <= RADIAL; k++) {
+              const idx = ring * (RADIAL + 1) + k
+              pos.setXYZ(idx, cx + (pos.getX(idx) - cx) * f, cy + (pos.getY(idx) - cy) * f, cz + (pos.getZ(idx) - cz) * f)
+            }
+          }
+          pos.needsUpdate = true
           tube.geometry.dispose()
-          tube.geometry = new T.TubeGeometry(curve, segs, 0.78, 10, false)
+          tube.geometry = geo
           tube.visible = true
         } else {
           tube.visible = false
