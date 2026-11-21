@@ -135,7 +135,14 @@ export function useMediaPipePose(
   const lastVideoTimeRef = useRef(-1)
   const lastSendRef = useRef(0)
   const inflightRef = useRef(false)
-  const shrinkCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const bgCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  /** 严格递增的检测时间戳（MediaPipe VIDEO 模式要求毫秒且单调递增） */
+  const tsRef = useRef(0)
+  const nextTs = useCallback(() => {
+    const now = performance.now()
+    tsRef.current = Math.max(now, tsRef.current + 1)
+    return tsRef.current
+  }, [])
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const lastArmStateRef = useRef<'left' | 'right' | 'idle'>('idle')
   const lastDirectionTimeRef = useRef(0)
@@ -236,10 +243,11 @@ export function useMediaPipePose(
     }
     if (msg.type === 'result') {
       engineRef.current.lastMs = msg.ms ?? 0
+      inflightRef.current = false // 释放占用，允许下一帧送检
       // PIP 原子绘制：被检测的那一帧 + 该帧的骨架（构造性对齐）
-      const shrink = shrinkCanvasRef.current
+      const bg = bgCanvasRef.current
       const canvas = canvasRef.current
-      if (shrink && canvas) drawOverlay(canvas, shrink, msg.landmarks ?? null, mirroredRef.current)
+      if (bg && canvas) drawOverlay(canvas, bg, msg.landmarks ?? null, mirroredRef.current)
       handleResults(msg.landmarks ?? null)
     }
   }, [handleResults, videoRef])
@@ -284,27 +292,38 @@ export function useMediaPipePose(
 
     function grabFrame(video: HTMLVideoElement) {
       inflightRef.current = true
+      let bg = bgCanvasRef.current
+      if (!bg) {
+        bg = document.createElement('canvas')
+        bg.width = SHRINK_W
+        bg.height = SHRINK_H
+        bgCanvasRef.current = bg
+      }
+      const bgCtx = bg.getContext('2d')
+      const worker = workerRef.current
+      if (!bgCtx || !worker) {
+        inflightRef.current = false
+        return
+      }
+
+      // VideoFrame：摄像头的原生帧快照（零拷贝转交 worker）。
+      // 实测 ImageBitmap 输入会让 MediaPipe VIDEO 模式跟踪迟钝甚至冻结，
+      // VideoFrame 是原生路径，跟手度最好（与乒乓同源）。
       try {
-        // 降采样抓帧：256×192 小位图替代 640×480 原帧（体积 ÷6，GC/GPU 压力大减）
-        let shrink = shrinkCanvasRef.current
-        if (!shrink) {
-          shrink = document.createElement('canvas')
-          shrink.width = SHRINK_W
-          shrink.height = SHRINK_H
-          shrinkCanvasRef.current = shrink
+        if (typeof VideoFrame !== 'undefined') {
+          const frame = new VideoFrame(video)
+          // 先画背景（与检测帧同源 → 骨架构造性对齐），再把帧移交给 worker
+          bgCtx.drawImage(frame, 0, 0, SHRINK_W, SHRINK_H)
+          worker.postMessage({ type: 'detect', frame, ts: nextTs() }, [frame])
+          return // in-flight 由 worker 回包时释放
         }
-        shrink.getContext('2d')?.drawImage(video, 0, 0, SHRINK_W, SHRINK_H)
-        createImageBitmap(shrink)
+        // 兜底：降采样画布 → ImageBitmap
+        bgCtx.drawImage(video, 0, 0, SHRINK_W, SHRINK_H)
+        createImageBitmap(bg)
           .then((bitmap) => {
-            const worker = workerRef.current
-            if (worker) {
-              worker.postMessage({ type: 'detect', bitmap, ts: performance.now() }, [bitmap])
-            } else {
-              bitmap.close()
-            }
+            worker.postMessage({ type: 'detect', bitmap, ts: nextTs() }, [bitmap])
           })
-          .catch(() => {})
-          .finally(() => {
+          .catch(() => {
             inflightRef.current = false
           })
       } catch {

@@ -56,21 +56,27 @@ async function init() {
 }
 
 self.onmessage = (e: MessageEvent) => {
-  const msg = e.data as { type: string; bitmap?: ImageBitmap; ts?: number }
+  const msg = e.data as { type: string; bitmap?: ImageBitmap; frame?: VideoFrame; ts?: number }
   if (msg.type === 'init') {
     void init()
     return
   }
   if (msg.type === 'detect') {
     const bitmap = msg.bitmap
-    if (!bitmap) return
+    const frame = msg.frame
+    if (!bitmap && !frame) return
     if (!landmarker) {
-      bitmap.close()
+      bitmap?.close()
+      frame?.close()
       return
     }
     const t0 = performance.now()
     try {
-      const result = landmarker.detectForVideo(bitmap, msg.ts ?? performance.now())
+      // VideoFrame（原生帧快照，跟手度最好）/ ImageBitmap（兜底）
+      const result = landmarker.detectForVideo(
+        (frame ?? bitmap) as unknown as ImageBitmap,
+        msg.ts ?? performance.now()
+      )
       const landmarks = result.landmarks?.[0] ?? null
       self.postMessage({
         type: 'result',
@@ -81,7 +87,8 @@ self.onmessage = (e: MessageEvent) => {
     } catch {
       self.postMessage({ type: 'result', landmarks: null, ms: +(performance.now() - t0).toFixed(1), ts: msg.ts })
     } finally {
-      bitmap.close()
+      bitmap?.close()
+      frame?.close()
     }
   }
 }
