@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useGameStore } from '../store/gameStore'
 import { useAuthStore } from '../store/authStore'
@@ -7,6 +7,8 @@ import AuthModal from './AuthModal'
 interface GameDockProps {
   /** 游戏名，弹出菜单顶部显示 */
   title: string
+  /** 游戏自带的设置面板内容（镜头/音效/操控等），在 ⚙️ 设置 中展开 */
+  settings?: ReactNode
 }
 
 /**
@@ -14,9 +16,10 @@ interface GameDockProps {
  *
  * 进入对局时 Header 整个退场：菜单"缩"成吸附在左侧的小圆球（回弹动画），
  * 鼠标靠近才弹出完整菜单，对局画面一寸都不浪费。
+ * 游戏可通过 settings 传入设置面板（对局中实时生效），不单独开配置页。
  * 同时接管原 Header 的会话恢复与玩家名同步职责。
  */
-export default function GameDock({ title }: GameDockProps) {
+export default function GameDock({ title, settings }: GameDockProps) {
   const navigate = useNavigate()
   const playerName = useGameStore((s) => s.playerName)
   const setPlayerName = useGameStore((s) => s.setPlayerName)
@@ -26,6 +29,7 @@ export default function GameDock({ title }: GameDockProps) {
 
   const [entered, setEntered] = useState(false)
   const [open, setOpen] = useState(false)
+  const [showSettings, setShowSettings] = useState(false)
   const closeTimer = useRef<number | null>(null)
 
   // 会话恢复 + 玩家名同步（原 Header 职责移交）
@@ -114,6 +118,31 @@ export default function GameDock({ title }: GameDockProps) {
                 {item.label}
               </button>
             ))}
+
+            {/* 游戏设置：内容来自游戏页传入，展开后实时生效 */}
+            {settings && (
+              <>
+                <button
+                  onClick={() => setShowSettings((s) => !s)}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl border-2 text-sm font-bold transition-all text-left ${
+                    showSettings
+                      ? 'border-[var(--ink)] bg-[var(--paper)] shadow-[2px_2px_0_var(--ink)]'
+                      : 'border-transparent text-gray-700 hover:border-[var(--ink)] hover:bg-white hover:shadow-[2px_2px_0_var(--ink)]'
+                  }`}
+                >
+                  <span className="text-base">⚙️</span>
+                  设置
+                  <span className="ml-auto text-[10px] font-extrabold text-gray-400">
+                    {showSettings ? '收起 ▲' : '展开 ▼'}
+                  </span>
+                </button>
+                {showSettings && (
+                  <div className="mx-1 mb-1 px-3 py-2 rounded-xl border-2 border-[var(--paper)] bg-[var(--paper)]/60">
+                    {settings}
+                  </div>
+                )}
+              </>
+            )}
           </nav>
 
           {/* 账号区 */}

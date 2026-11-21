@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
-import { Camera, GameStartPanel, GameDock } from '../../components'
+import { Camera, GameStartPanel, GameDock, SettingsRow, SettingsSlider, SettingsSeg, SettingsToggle } from '../../components'
 import { startGameLoop } from '../../utils/gameLoop'
 import { sfx } from '../../utils/sfx'
 
@@ -68,6 +68,13 @@ export default function PoseSnake3D() {
   const gameOverRef = useRef(false)
   const clockRef = useRef(0)
   const lastKeyRef = useRef(0)
+  /** 相机俯角控制：镜头高度（↑↓ 或设置面板调节） */
+  const camHeightRef = useRef(3.6)
+  const [camHeight, setCamHeight] = useState(3.6)
+  const [muted, setMuted] = useState(false)
+  useEffect(() => {
+    camHeightRef.current = camHeight
+  }, [camHeight])
 
   // —— Three.js refs ——
   const rendererRef = useRef<import('three').WebGLRenderer | null>(null)
@@ -426,8 +433,8 @@ export default function PoseSnake3D() {
       f.mesh.rotation.y = t * 1.5 + i
     }
 
-    // 追尾镜头：抬高越过身体，看向蛇头前方；转向侧倾 + 游动起伏
-    camera.position.set(hx - fx * 5.2, 3.6 + Math.sin(t * 8) * 0.06, hz - fz * 5.2)
+    // 追尾镜头：高度玩家可调（越过身体），看向蛇头前方；转向侧倾 + 游动起伏
+    camera.position.set(hx - fx * 5.2, camHeightRef.current + Math.sin(t * 8) * 0.06, hz - fz * 5.2)
     camera.lookAt(hx + fx * 8, 0.3, hz + fz * 8)
     camera.rotateZ(-steer * 0.08)
 
@@ -495,6 +502,14 @@ export default function PoseSnake3D() {
       steerTargetRef.current = -0.35
     } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
       steerTargetRef.current = 0.35
+    } else if (e.key === 'ArrowUp') {
+      // 抬高镜头：俯角更陡，更不易晕 3D
+      camHeightRef.current = Math.min(6.0, camHeightRef.current + 0.3)
+      setCamHeight(camHeightRef.current)
+    } else if (e.key === 'ArrowDown') {
+      // 压低镜头：贴蛇背更刺激
+      camHeightRef.current = Math.max(2.2, camHeightRef.current - 0.3)
+      setCamHeight(camHeightRef.current)
     } else if (e.key === ' ') {
       steerTargetRef.current = 0
     }
@@ -515,9 +530,47 @@ export default function PoseSnake3D() {
     }
   }, [handleKeyDown, handleKeyUp])
 
+  // ⚙️ 设置面板（挂在 GameDock 弹层中，对局中实时生效）
+  const settingsNode = (
+    <>
+      <SettingsSlider
+        label="镜头高度"
+        value={camHeight}
+        min={2.2}
+        max={6.0}
+        step={0.1}
+        onChange={setCamHeight}
+        format={(v) => `${v.toFixed(1)}m`}
+      />
+      <SettingsRow label="音效">
+        <SettingsToggle
+          checked={!muted}
+          onChange={(v) => {
+            setMuted(!v)
+            sfx.setMuted(!v)
+          }}
+        />
+      </SettingsRow>
+      <SettingsRow label="操控">
+        <SettingsSeg
+          value={controlMode}
+          options={[['pose', '📷 体感'], ['keyboard', '⌨️ 键盘']]}
+          onChange={(v) => setControlMode(v as 'pose' | 'keyboard')}
+        />
+      </SettingsRow>
+      <SettingsRow label="难度">
+        <SettingsSeg
+          value={difficulty}
+          options={[['casual', '🌿 休闲'], ['standard', '⚡ 标准']]}
+          onChange={(v) => setDifficulty(v as 'casual' | 'standard')}
+        />
+      </SettingsRow>
+    </>
+  )
+
   return (
     <>
-      <GameDock title="🐍 PoseSnake 3D" />
+      <GameDock title="🐍 PoseSnake 3D" settings={settingsNode} />
 
       <main className="relative h-screen w-full overflow-hidden bg-[var(--paper)]">
         {/* 3D 舞台 */}
@@ -555,8 +608,9 @@ export default function PoseSnake3D() {
         />
 
         {/* 难度 chip */}
-        <div className="absolute bottom-3 left-4 z-20">
+        <div className="absolute bottom-3 left-4 z-20 flex items-center gap-2">
           <span className="tag">难度：{difficulty === 'casual' ? '🌿 休闲' : '⚡ 标准'}</span>
+          <span className="tag">👁 ↑ / ↓ 调俯角</span>
         </div>
 
         {/* 开始面板 */}
@@ -566,7 +620,7 @@ export default function PoseSnake3D() {
             title="PoseSnake 3D"
             rules={[
               '双手举起当方向盘：倾斜手臂即转向',
-              '← → / A D 按住转向，松开回正',
+              '← → / A D 转向，↑ / ↓ 调整镜头俯角（晕 3D 可调高）',
               '吃发光果实变长，右下角小地图帮你找方向',
               '撞墙结束；标准难度撞到自己的身体也会结束',
             ]}

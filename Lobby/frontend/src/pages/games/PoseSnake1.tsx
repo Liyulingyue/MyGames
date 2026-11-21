@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
-import { Camera, GameStartPanel, GameDock } from '../../components'
+import { Camera, GameStartPanel, GameDock, SettingsRow, SettingsSeg, SettingsToggle } from '../../components'
 import { startGameLoop } from '../../utils/gameLoop'
 import { sfx } from '../../utils/sfx'
 import { Direction } from '../../hooks/usePoseDetection'
@@ -23,6 +23,7 @@ export default function PoseSnake1() {
   const [mirrored, setMirrored] = useState(true)
   const [difficulty, setDifficulty] = useState<'casual' | 'standard'>('casual')
   const difficultyRef = useRef<'casual' | 'standard'>('casual')
+  const [muted, setMuted] = useState(false)
 
   useEffect(() => {
     difficultyRef.current = difficulty
@@ -205,9 +206,31 @@ export default function PoseSnake1() {
     })
   }, [tick])
 
+  // ⚙️ 设置面板（挂在 GameDock 弹层中，对局中实时生效）
+  const settingsNode = (
+    <>
+      <SettingsRow label="音效">
+        <SettingsToggle
+          checked={!muted}
+          onChange={(v) => {
+            setMuted(!v)
+            sfx.setMuted(!v)
+          }}
+        />
+      </SettingsRow>
+      <SettingsRow label="操控">
+        <SettingsSeg
+          value={controlMode}
+          options={[['pose', '📷 体感'], ['keyboard', '⌨️ 键盘']]}
+          onChange={(v) => setControlMode(v as 'pose' | 'keyboard')}
+        />
+      </SettingsRow>
+    </>
+  )
+
   return (
     <>
-      <GameDock title="🐍 PoseSnake" />
+      <GameDock title="🐍 PoseSnake" settings={settingsNode} />
 
       {/* 全屏舞台：画布通栏，摄像头画中画，HUD 悬浮 */}
       <main className="relative h-screen w-full overflow-hidden">

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
-import { Camera, GameStartPanel, GameDock } from '../../components'
+import { Camera, GameStartPanel, GameDock, SettingsRow, SettingsSlider, SettingsSeg, SettingsToggle } from '../../components'
 import { startGameLoop } from '../../utils/gameLoop'
 import { sfx } from '../../utils/sfx'
 
@@ -102,6 +102,11 @@ export default function PoseCars() {
   const padStateRef = useRef<'none' | 'boost' | 'slow'>('none')
   /** 相机俯角控制：镜头高度（↑↓ 调节，高度越大俯角越陡，越不易晕 3D） */
   const camHeightRef = useRef(3.9)
+  const [camHeight, setCamHeight] = useState(3.9)
+  const [muted, setMuted] = useState(false)
+  useEffect(() => {
+    camHeightRef.current = camHeight
+  }, [camHeight])
 
   // —— Three.js refs ——
   const rendererRef = useRef<import('three').WebGLRenderer | null>(null)
@@ -635,9 +640,11 @@ export default function PoseCars() {
     } else if (e.key === 'ArrowUp') {
       // 抬高镜头：俯角更陡，看得更远
       camHeightRef.current = Math.min(5.8, camHeightRef.current + 0.25)
+      setCamHeight(camHeightRef.current)
     } else if (e.key === 'ArrowDown') {
       // 压低镜头：贴地更刺激
       camHeightRef.current = Math.max(2.4, camHeightRef.current - 0.25)
+      setCamHeight(camHeightRef.current)
     } else if (e.key === ' ') {
       steerTargetRef.current = 0
     }
@@ -660,9 +667,47 @@ export default function PoseCars() {
 
   const padLabel = padState === 'boost' ? '⚡ 加速中' : padState === 'slow' ? '🐌 被减速' : ''
 
+  // ⚙️ 设置面板（挂在 GameDock 弹层中，对局中实时生效，不开独立配置页）
+  const settingsNode = (
+    <>
+      <SettingsSlider
+        label="镜头高度"
+        value={camHeight}
+        min={2.4}
+        max={5.8}
+        step={0.1}
+        onChange={setCamHeight}
+        format={(v) => `${v.toFixed(1)}m`}
+      />
+      <SettingsRow label="音效">
+        <SettingsToggle
+          checked={!muted}
+          onChange={(v) => {
+            setMuted(!v)
+            sfx.setMuted(!v)
+          }}
+        />
+      </SettingsRow>
+      <SettingsRow label="操控">
+        <SettingsSeg
+          value={controlMode}
+          options={[['pose', '📷 体感'], ['keyboard', '⌨️ 键盘']]}
+          onChange={(v) => setControlMode(v as 'pose' | 'keyboard')}
+        />
+      </SettingsRow>
+      <SettingsRow label="难度">
+        <SettingsSeg
+          value={difficulty}
+          options={[['casual', '🌿 1.3km'], ['standard', '⚡ 2km']]}
+          onChange={(v) => setDifficulty(v as 'casual' | 'standard')}
+        />
+      </SettingsRow>
+    </>
+  )
+
   return (
     <>
-      <GameDock title="🏎️ Pose Cars 3D" />
+      <GameDock title="🏎️ Pose Cars 3D" settings={settingsNode} />
 
       <main className="relative h-screen w-full overflow-hidden bg-[var(--paper)]">
         {/* 3D 舞台：全屏通栏 */}
