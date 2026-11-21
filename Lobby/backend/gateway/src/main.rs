@@ -23,6 +23,17 @@ mod auth;
 mod catalog;
 mod db;
 
+fn db_path() -> String {
+    std::env::var("MYGAMES_DB").unwrap_or_else(|_| "data/mygames.db".to_string())
+}
+
+fn server_port() -> u16 {
+    std::env::var("PORT")
+        .ok()
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(7080)
+}
+
 /// 大厅状态：rooms 管花名册与容量，conns 管每个连接的下行通道与所在房间。
 /// 玩法状态一律不落在大厅——它是哑中继。
 ///
@@ -73,6 +84,7 @@ const DEFAULT_MAX_PLAYERS: usize = 4;
 
 #[tokio::main]
 async fn main() {
+    dotenvy::dotenv().ok();
     tracing_subscriber::fmt()
         .with_env_filter("info")
         .init();
@@ -80,9 +92,10 @@ async fn main() {
     let state = Arc::new(AppState {
         rooms: RwLock::new(HashMap::new()),
         conns: RwLock::new(HashMap::new()),
-        db: db::Db::open("data/mygames.db").expect("open sqlite db"),
+        db: db::Db::open(&db_path()).expect("open sqlite db"),
     });
     catalog::seed(&state.db);
+    auth::bootstrap_admin_from_env(&state.db);
 
     let cors = CorsLayer::new()
         .allow_origin(Any)
@@ -108,8 +121,9 @@ async fn main() {
         .layer(cors)
         .with_state(state);
 
-    let listener = tokio::net::TcpListener::bind("0.0.0.0:7080").await.unwrap();
-    info!("Gateway server running on http://0.0.0.0:7080");
+    let port = server_port();
+    let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await.unwrap();
+    info!("Gateway server running on http://0.0.0.0:{port}");
 
     axum::serve(listener, app).await.unwrap();
 }
