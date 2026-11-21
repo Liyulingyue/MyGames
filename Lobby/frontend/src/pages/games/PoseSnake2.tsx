@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { Header, Layout, Camera, GameStartPanel } from '../../components'
+import { startGameLoop } from '../../utils/gameLoop'
+import { sfx } from '../../utils/sfx'
 import { Direction } from '../../hooks/usePoseDetection'
 
 const CANVAS_WIDTH = 800
@@ -34,9 +36,7 @@ export default function PoseSnake2() {
   const foodRef = useRef<Point>({ x: 0, y: 0 })
   const bodySizeRef = useRef(1)
   const gameStartedRef = useRef(false)
-  const gameOverRef = useRef(false)
-  const animationRef = useRef<number | null>(null)
-  const lastTimeRef = useRef(0)
+  const prevBodyRef = useRef<{ x: number; y: number }[]>([])
 
   const generateFood = useCallback(() => {
     foodRef.current = {
@@ -87,7 +87,7 @@ export default function PoseSnake2() {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [handleKeyDown])
 
-  const render = useCallback(() => {
+  const render = useCallback((alpha: number) => {
     const canvas = canvasRef.current
     if (!canvas) return
 
@@ -111,10 +111,19 @@ export default function PoseSnake2() {
       ctx.stroke()
     }
 
+    // 插值：alpha 由固定步长主循环提供
+    const t = alpha
     bodyRef.current.forEach((point, i) => {
+      const prev = prevBodyRef.current[i]
+      let px = point.x
+      let py = point.y
+      if (prev && Math.abs(point.x - prev.x) <= STEP_SIZE * 2 && Math.abs(point.y - prev.y) <= STEP_SIZE * 2) {
+        px = prev.x + (point.x - prev.x) * t
+        py = prev.y + (point.y - prev.y) * t
+      }
       ctx.fillStyle = i === 0 ? '#4ade80' : '#22c55e'
       ctx.beginPath()
-      ctx.arc(point.x, point.y, BLOCK_SIZE, 0, Math.PI * 2)
+      ctx.arc(px, py, BLOCK_SIZE, 0, Math.PI * 2)
       ctx.fill()
     })
 
@@ -124,81 +133,70 @@ export default function PoseSnake2() {
     ctx.fill()
   }, [])
 
-  const gameLoop = useCallback((timestamp: number) => {
-    if (!gameStartedRef.current || gameOverRef.current) {
-      animationRef.current = requestAnimationFrame(gameLoop)
-      render()
-      return
-    }
-
+  const tick = useCallback(() => {
+    if (!gameStartedRef.current) return
     const step = difficultyRef.current === 'casual' ? STEP_SIZE * 0.75 : STEP_SIZE
-    const frame = difficultyRef.current === 'casual' ? GAME_SPEED * 1.5 : GAME_SPEED
-    if (timestamp - lastTimeRef.current >= frame) {
-      lastTimeRef.current = timestamp
 
-      // 体感与键盘统一转向：按增量施加（键盘按住 = 持续转向）
-      baseDirectionRef.current += directionRef.current * (controlMode === 'pose' ? 1 : 0.5)
-      directionRef.current = 0
+    // 体感与键盘统一转向：按增量施加（键盘按住 = 持续转向）
+    baseDirectionRef.current += directionRef.current * (controlMode === 'pose' ? 1 : 0.5)
+    directionRef.current = 0
 
-      if (baseDirectionRef.current > 2 * Math.PI) {
-        baseDirectionRef.current -= 2 * Math.PI
-      }
-      if (baseDirectionRef.current < -2 * Math.PI) {
-        baseDirectionRef.current += 2 * Math.PI
-      }
-
-      const dx = Math.cos(baseDirectionRef.current) * step
-      const dy = Math.sin(baseDirectionRef.current) * step
-
-      snakeRef.current.x += dx
-      snakeRef.current.y += dy
-
-      if (snakeRef.current.x >= CANVAS_WIDTH) {
-        snakeRef.current.x -= CANVAS_WIDTH
-      }
-      if (snakeRef.current.x < 0) {
-        snakeRef.current.x += CANVAS_WIDTH
-      }
-      if (snakeRef.current.y >= CANVAS_HEIGHT) {
-        snakeRef.current.y -= CANVAS_HEIGHT
-      }
-      if (snakeRef.current.y < 0) {
-        snakeRef.current.y += CANVAS_HEIGHT
-      }
-
-      const newBody = [...bodyRef.current]
-      for (let i = 0; i < bodySizeRef.current - 1; i++) {
-        newBody[i] = newBody[i + 1]
-      }
-      newBody[bodySizeRef.current - 1] = { ...snakeRef.current }
-
-      const dist = Math.sqrt(
-        Math.pow(snakeRef.current.x - foodRef.current.x, 2) +
-        Math.pow(snakeRef.current.y - foodRef.current.y, 2)
-      )
-
-      if (dist <= BLOCK_SIZE * 2) {
-        newBody.push({ ...snakeRef.current })
-        bodySizeRef.current++
-        setScore(s => s + 1)
-        generateFood()
-      }
-
-      bodyRef.current = newBody
+    if (baseDirectionRef.current > 2 * Math.PI) {
+      baseDirectionRef.current -= 2 * Math.PI
+    }
+    if (baseDirectionRef.current < -2 * Math.PI) {
+      baseDirectionRef.current += 2 * Math.PI
     }
 
-    render()
-    animationRef.current = requestAnimationFrame(gameLoop)
-  }, [controlMode, generateFood, render])
+    const dx = Math.cos(baseDirectionRef.current) * step
+    const dy = Math.sin(baseDirectionRef.current) * step
 
+    snakeRef.current.x += dx
+    snakeRef.current.y += dy
+
+    if (snakeRef.current.x >= CANVAS_WIDTH) {
+      snakeRef.current.x -= CANVAS_WIDTH
+    }
+    if (snakeRef.current.x < 0) {
+      snakeRef.current.x += CANVAS_WIDTH
+    }
+    if (snakeRef.current.y >= CANVAS_HEIGHT) {
+      snakeRef.current.y -= CANVAS_HEIGHT
+    }
+    if (snakeRef.current.y < 0) {
+      snakeRef.current.y += CANVAS_HEIGHT
+    }
+
+    const newBody = [...bodyRef.current]
+    for (let i = 0; i < bodySizeRef.current - 1; i++) {
+      newBody[i] = newBody[i + 1]
+    }
+    newBody[bodySizeRef.current - 1] = { ...snakeRef.current }
+
+    const dist = Math.sqrt(
+      Math.pow(snakeRef.current.x - foodRef.current.x, 2) +
+      Math.pow(snakeRef.current.y - foodRef.current.y, 2)
+    )
+
+    if (dist <= BLOCK_SIZE * 2) {
+      newBody.push({ ...snakeRef.current })
+      bodySizeRef.current++
+      setScore(s => s + 1)
+      sfx.eat()
+      generateFood()
+    }
+
+    bodyRef.current = newBody
+  }, [controlMode])
+
+  // 固定步长主循环（乒乓同款架构）
   useEffect(() => {
-    animationRef.current = requestAnimationFrame(gameLoop)
-    return () => {
-      if (animationRef.current) {
-        cancelAnimationFrame(animationRef.current)
-      }
-    }
-  }, [gameLoop])
+    return startGameLoop({
+      getStepMs: () => (difficultyRef.current === 'casual' ? GAME_SPEED * 1.5 : GAME_SPEED),
+      update: () => tick(),
+      render: (alpha) => render(alpha),
+    })
+  }, [tick])
 
   return (
     <Layout>

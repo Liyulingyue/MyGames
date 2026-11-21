@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { Header, Layout, Camera, GameStartPanel } from '../../components'
+import { startGameLoop } from '../../utils/gameLoop'
+import { sfx } from '../../utils/sfx'
 import { Direction } from '../../hooks/usePoseDetection'
 
 const GRID_SIZE = 25
@@ -34,8 +36,6 @@ export default function PoseSnake1() {
   const bodySizeRef = useRef(1)
   const gameStartedRef = useRef(false)
   const gameOverRef = useRef(false)
-  const gameLoopRef = useRef<number | null>(null)
-  const lastTimeRef = useRef(0)
 
   const generateFood = useCallback(() => {
     let newFood: Point
@@ -105,7 +105,7 @@ export default function PoseSnake1() {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [handleKeyDown])
 
-  const render = useCallback(() => {
+  const render = useCallback((alpha: number) => {
     const canvas = canvasRef.current
     if (!canvas) return
     const ctx = canvas.getContext('2d')
@@ -132,9 +132,8 @@ export default function PoseSnake1() {
       ctx.stroke()
     }
 
-    // 插值：格子间平滑滑动（穿墙/增长时跳过插值避免瞬移假象）
-    const speed = difficultyRef.current === 'casual' ? 260 : GAME_SPEED
-    const t = Math.min(1, (performance.now() - lastTimeRef.current) / speed)
+    // 插值：alpha 由固定步长主循环提供（距上一步的进度）
+    const t = alpha
     bodyRef.current.forEach((point, i) => {
       const prev = prevBodyRef.current[i]
       let px = point.x
@@ -153,62 +152,54 @@ export default function PoseSnake1() {
     ctx.fill()
   }, [])
 
-  const gameLoop = useCallback((timestamp: number) => {
-    if (!gameStartedRef.current || gameOverRef.current) {
-      gameLoopRef.current = requestAnimationFrame(gameLoop)
-      render()
+  const tick = useCallback(() => {
+    if (!gameStartedRef.current || gameOverRef.current) return
+    prevBodyRef.current = bodyRef.current.map((pt) => ({ ...pt }))
+
+    const newHead = {
+      x: snakeRef.current.x + directionRef.current.x,
+      y: snakeRef.current.y + directionRef.current.y
+    }
+
+    if (newHead.x < 0) newHead.x = GRID_SIZE - 1
+    if (newHead.x >= GRID_SIZE) newHead.x = 0
+
+    if (newHead.y < 0) newHead.y = GRID_SIZE - 1
+    if (newHead.y >= GRID_SIZE) newHead.y = 0
+
+    if (bodyRef.current.slice(1).some(seg => seg.x === newHead.x && seg.y === newHead.y)) {
+      gameOverRef.current = true
+      setGameOver(true)
+      sfx.crash()
       return
     }
 
-    const speed = difficultyRef.current === 'casual' ? 260 : GAME_SPEED
-    if (timestamp - lastTimeRef.current >= speed) {
-      lastTimeRef.current = timestamp
+    const newBody = [...bodyRef.current]
+    for (let i = 0; i < bodySizeRef.current - 1; i++) {
+      newBody[i] = newBody[i + 1]
+    }
+    newBody[bodySizeRef.current - 1] = { ...newHead }
+    snakeRef.current = newHead
 
-      const newHead = {
-        x: snakeRef.current.x + directionRef.current.x,
-        y: snakeRef.current.y + directionRef.current.y
-      }
-
-      if (newHead.x < 0) newHead.x = GRID_SIZE - 1
-      if (newHead.x >= GRID_SIZE) newHead.x = 0
-      if (newHead.y < 0) newHead.y = GRID_SIZE - 1
-      if (newHead.y >= GRID_SIZE) newHead.y = 0
-
-      if (bodyRef.current.slice(1).some(seg => seg.x === newHead.x && seg.y === newHead.y)) {
-        gameOverRef.current = true
-        setGameOver(true)
-        render()
-        gameLoopRef.current = requestAnimationFrame(gameLoop)
-        return
-      }
-
-      const newBody = [...bodyRef.current]
-      for (let i = 0; i < bodySizeRef.current - 1; i++) {
-        newBody[i] = newBody[i + 1]
-      }
-      newBody[bodySizeRef.current - 1] = { ...newHead }
-      snakeRef.current = newHead
-
-      if (newHead.x === foodRef.current.x && newHead.y === foodRef.current.y) {
-        newBody.push({ ...snakeRef.current })
-        bodySizeRef.current++
-        setScore(s => s + 1)
-        generateFood()
-      }
-
-      bodyRef.current = newBody
+    if (newHead.x === foodRef.current.x && newHead.y === foodRef.current.y) {
+      newBody.push({ ...snakeRef.current })
+      bodySizeRef.current++
+      setScore(s => s + 1)
+      sfx.eat()
+      generateFood()
     }
 
-    render()
-    gameLoopRef.current = requestAnimationFrame(gameLoop)
-  }, [generateFood, render])
+    bodyRef.current = newBody
+  }, [generateFood])
 
+  // 固定步长主循环（乒乓同款架构）：update 按步补跑，render 每帧带插值系数
   useEffect(() => {
-    gameLoopRef.current = requestAnimationFrame(gameLoop)
-    return () => {
-      if (gameLoopRef.current) cancelAnimationFrame(gameLoopRef.current)
-    }
-  }, [gameLoop])
+    return startGameLoop({
+      getStepMs: () => (difficultyRef.current === 'casual' ? 260 : GAME_SPEED),
+      update: () => tick(),
+      render: (alpha) => render(alpha),
+    })
+  }, [tick])
 
   return (
     <Layout>
