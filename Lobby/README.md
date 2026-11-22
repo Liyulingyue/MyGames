@@ -15,17 +15,24 @@
 ```
 Lobby/
 ├── backend/                 # Rust workspace（Axum）
-│   ├── gateway/             # 入口服务：REST (/health, /api/games) + WebSocket (/ws)，端口 7080
+│   ├── gateway/             # 入口服务：REST + WebSocket (/ws)，端口 7080
 │   ├── protocol/            # 消息协议定义（WSMessage / MessageType 等）
 │   └── utils/
-└── frontend/                # React + Vite
-    ├── src/                 # 大厅 UI + 内置体感游戏（first-party）
-    ├── apps/portal/         # 大厅 Vite 入口（:3000，渲染 ../src 的 App）
-    ├── apps/games/paddle-snacks/
-    └── packages/
-        ├── game-sdk/        # 游戏接入 SDK：WS 客户端 + 协议 TS 类型（单源）
-        └── ui/
+└── frontend/                # React + Vite（根 Vite :5178 即门户）
+    ├── packages/game-sdk/   # 游戏接入 SDK：WS 客户端 + 协议 TS 类型（单源）
+    └── src/
+        ├── components/      # 平台组件库：Header / Layout / GameDock / RoomLobbyPanel
+        ├── games/
+        │   ├── catalog.ts   # 平台数据层：目录加载（/api/games）
+        │   └── kit/         # 游戏侧共享运行时（Camera / 游戏循环 / 音效 /
+        │                    #   姿态检测 Worker / 多人会话 / 成绩上报）
+        └── pages/
+            ├── games/       # 内置游戏本体（开机自带）
+            └── (大厅页面)   # GameList / LobbyHub / UserCenter / Developer / AdminReview
 ```
+
+**边界**：`components/` 与 `games/catalog.ts` 属平台；`games/kit/` 与 `pages/games/` 属游戏侧。
+平台组件库不收任何游戏 UI（详见 [ARCHITECTURE.md](./ARCHITECTURE.md#前端代码边界平台层-vs-游戏侧)）。
 
 ## 快速开始
 
@@ -55,18 +62,21 @@ WebSocket 消息结构（Rust 侧权威定义在 `backend/protocol/src/lib.rs`�
 | 消息 | 方向 | 语义 |
 |------|------|------|
 | `ping` / `pong` | C→S / S→C | 心跳，pong 原样回带 payload 供客户端算延迟 |
-| `join_game` | C→S | 进房 `{player_name, game_type, max_players?}`；分配未满房间或新建（容量 1-8，默认 4，由建房者指定） |
-| `join_room` | C→S | 定向加入 `{room_id, player_name}`（大厅实时房间的加入按钮）；房间不存在/已满回 error |
-| `match_found` | S→C | 回给本人：`{room_id, player_id, players, max_players}` |
+| `join_game` | C→S | 进房 `{player_name, game_type, max_players?}`；分配未满房间或新建（容量 1-8，默认 4，由建房者指定；目录登记的多人上限会钳制） |
+| `join_room` | C→S | 定向加入 `{room_id, player_name}`（大厅实时房间加入 / 凭房间号加入）；房间不存在/已满回 error |
+| `create_room` | C→S | 显式建房 `{game_type, player_name, max_players?}`——跳过匹配复用，建房者即房主 |
+| `set_room_public` | C→S | 房主设置房间可见性 `{public}`：false = 私密（不出现在房间列表，凭房间号仍可加入）；服务端校验房主身份 |
+| `match_found` | S→C | 回给本人：`{room_id, player_id, players, max_players, public}` |
 | `peer_joined` / `peer_left` | S→C | 房内其他人进/出通知 |
-| `room_state` | S→C | 全量花名册广播，每次成员变动推送 |
+| `room_state` | S→C | 全量花名册广播（含 `public`），每次成员变动推送 |
 | `player_action` | C→S | 输入上行，大厅原样转发给房内其他人（`peer_action`，带来源 id） |
 | `game_state` | C→S | 快照广播（权威主机用），原样转发（带来源 id） |
 | `chat` | C→S | 转发（带来源 id） |
 | `leave_game` | C→S | 退房；房空即解散 |
 | `error` | S→C | `{code, message}` |
 
-REST：`GET /health`、`GET /api/games`、`GET /api/rooms`（当前房间与人数）。
+REST：`GET /health`、`GET /api/games`、`GET /api/rooms`（当前房间与人数）、
+`GET /api/rooms/:id`（单房间查询，含私密——凭房间号加入用）。
 
 **大厅是哑中继**：不存储任何玩法状态，消息到齐只做转发——模拟与判定永远在游戏侧。
 
@@ -134,9 +144,35 @@ node register.mjs ./game.meta.json --lobby http://<lobby> --key dk_xxx
 策略（服务端执行）：新 id 进审核队列；本人重注册=更新元数据；**URL 变更回待审**；他人 id 拒绝。
 联机对战与成绩上报仍是选做的高级包（SDK / 嵌入契约，见下）。
 
+## 房间生命周期（联机标准流程）
+
+```text
+大厅 /lobby
+  ├─ 「➕ 创建房间」→ 下拉选游戏 → 进游戏页 ?create=1
+  │     └─ 建房 = create_room 协议（跳过匹配复用），建房者即房主 👑
+  ├─ 房间列表「加入 →」→ 进游戏页 ?room=<id>
+  └─ 「🔑 房间号」输入框 → GET /api/rooms/:id 解析 game_type → 进游戏页 ?room=<id>
+                ↓
+        【房间大厅】(平台阶段：Header 在场，纸面底，无游戏元素)
+        玩家列表 · 准备徽章 · 可见性开关(仅房主) · 🚪 退出房间
+                ↓  房主在全员准备后按「🚀 开局」
+        【对局】(游戏阶段：Header 退场 → GameDock 小球回弹 → 游戏画面)
+```
+
+**可见性由房主控制**（不是默认行为）：公开 = 出现在大厅房间列表；私密 = 不上列表，
+但**凭完整房间号仍可加入**（知道房间号本身就是准入凭证——房间号在房间大厅点击可复制）。
+
+**房间大厅面板是平台组件**（`components/RoomLobbyPanel.tsx`），渲染在游戏页上：
+同一条房间 WS 会话必须从大厅阶段活到对局结束，若做成独立页面，开局瞬间的跨页导航
+会掐断房主连接导致空房间解散。画面归平台，会话承载归游戏页。
+
+**准备与开局的协议**（哑中继，不动后端）：client 发 `player_action {t:'ready'}` →
+房主聚合 ready 集合 → 1Hz 大厅广播 → 房主 `game_state {t:'start'}` → 全员同帧进对局。
+中途加入者收到 `phase:'playing'` 的快照会**自动进场**。
+
 ## 游戏接入指南
 
-游戏注册表：`frontend/src/games/registry.ts`（内置 + 外接两种类型）。接入分两条路：
+接入分两条路（目录是数据化的：**上架不需要改大厅代码**）：
 
 ### 路线 A：内部游戏（SPA 内路由，要联机）
 
@@ -157,13 +193,27 @@ client.sendState({ tick: 42, ball: {...} })       // 快照广播（权威主机
 ```
 
 或直接用 zustand 工厂：`createLobbyStore()` → `useGameStore`。
-游戏内参考实现：**PoseSnake 3D**（`games/kit/multiplayer.ts` 会话层 + `PoseSnake2.tsx` —— 主机权威、快照 15Hz、转向输入上行，开局面板勾选联机即走大厅房间）
+
+**内置游戏的做法**（推荐照抄，`games/kit/multiplayer.ts` 是可直接复用的会话层）：
+`createMpSession({gameId, playerName, roomId?, createRoom?, maxPlayers})` 拿到会话，
+只需关心四件事：
+
+```ts
+const mp = createMpSession({ gameId: 'your-game', playerName, roomId, createRoom })
+mp.isHost()          // 我是权威主机吗（花名册第一位）
+mp.sendInput(payload) // 输入上行 → 对端 peer_action
+mp.sendSnapshot(snap) // 快照广播 → 对端 game_state
+mp.onSnapshot(cb)     // 收主机快照
+```
+
+游戏内参考实现：**PoseSnake 3D**（`games/kit/multiplayer.ts` 会话层 + `PoseSnake2.tsx`
+—— 主机权威、快照 15Hz、转向输入上行、开局面板勾选联机即走大厅房间）。
 
 ### 路线 B：外部独立游戏（iframe 嵌入契约，PingpongGame 走这条）
 
 独立站点也能进大厅——**不需要改游戏的技术栈，甚至一行不改也能进**（只是没有身份/成绩）：
 
-1. 在 `registry.ts` 注册：`{ kind: 'external', url: 'http://localhost:5180', ... }`
+1. 在**开发者中心 `/developer`** 登记（在线表单或 CLI），经审核上架
 2. 玩家点击卡片 → `/games/ext/:id` → iframe 承载，整页跳转（外接页不带 COEP，见下）
 3. （推荐）游戏侧加一行接入脚本，获得身份注入与成绩回传：
 
@@ -184,6 +234,7 @@ client.sendState({ tick: 42, ball: {...} })       // 快照广播（权威主机
 | 游戏 → 大厅 | `{type:'lobby:score', score}` | 成绩上报 → 大厅落库 `/api/scores` |
 
 活文档/参考实现：`frontend/public/embed-demo.html`（大厅里点"嵌入示例"即可看到全流程）。
+**注意**：走嵌入契约的成绩同样受四道闸门约束——该作品须开启"平台托管成绩"（登记时勾选）。
 
 ### COEP 说明（重要）
 
@@ -194,20 +245,68 @@ client.sendState({ tick: 42, ball: {...} })       // 快照广播（权威主机
 - 外接游戏页必须**整页跳转**进入（SPA 内导航不会重新取文档，隔离态洗不掉）；
 - 生产 nginx 部署时需同样按 `location /games/ext` 分流（不加 COEP 头），其余 `add_header` 照旧。
 
+## 内置游戏（开机自带）
+
+| 游戏 | 形态 | 联机 |
+|------|------|------|
+| 🏎️ **Pose Cars 3D** | Three.js 第一人称 · 7 车道障碍赛 · 弯道离心 + 加速带/减速带 · 计时冲线 | 单人（成绩=里程） |
+| 🐍 **PoseSnake 3D** | Three.js 第一人称贪吃蛇 · 圆管蛇身（尾尖渐细）· 小地图 | **多人**（主机权威，多蛇同场） |
+| 🐍 **PoseSnake（四向）** | Canvas 2D 网格贪吃蛇 · 手势转向 | 单人（成绩=吃果数） |
+| 🏓 **体感乒乓 3D** | 外接：PingpongGame（独立仓库） | 待接嵌入契约 |
+
+### 体感管线（`games/kit/`，三款体感游戏共用）
+
+```
+摄像头 → new VideoFrame(video)  ← 原生帧快照（关键：ImageBitmap 会让 MediaPipe
+   │                              VIDEO 模式跟踪退化甚至冻结，实测已验证）
+   ├─ 同步画进 256×192 背景画布 → PIP 显示"被检测的那一帧"+骨架（同源 → 构造性对齐）
+   └─ 零拷贝 transfer 给 Worker ─→ PoseLandmarker(GPU delegate) 推理
+                                    └─ 结果回传 → 方向手势 → 游戏
+```
+
+**实测数据**（同机、真人图、同源对比）：关键点跟踪幅度
+ImageBitmap 0.083（迟钝/冻结）→ video 元素 0.138 → **VideoFrame 0.282（最佳）**。
+
+其他要点：
+- 推理在 Worker 内（`poseWorker.ts`），主线程零阻塞；Worker 里 `ModuleFactory not set`
+  的坑已修（glue 需 eval 进全局作用域）
+- 主循环 `startGameLoop`（固定步长 + 插值，乒乓同款），追帧上限 5 步防"突然加速"
+- 镜头俯角 ↑↓ 可调（晕 3D 用户可调高）
+- PIP 只显示检测帧，不显示活视频（"只在乎当下"）
+
+### 内置游戏怎么加新的一款
+
+1. 在 `frontend/src/pages/games/` 新建页面组件（游戏侧，**不进平台组件库**）
+2. 需要体感 → 用 `games/kit` 的 `Camera` / `useMediaPipePose` / `startGameLoop` / `sfx`
+3. 需要联机 → 用 `games/kit/multiplayer.ts` 的 `createMpSession`（见路线 A）
+4. 需要成绩 → 用 `games/kit/scoreReport.ts` 的 `useScoreReport`（默认关，玩家自选）
+5. 在 `backend/gateway/src/catalog.rs` 的 `BUILTIN` 加种子 + 数据库对应行
+   （`allow_scores: 1` 表示该作品允许平台托管成绩）
+
 ## 已知状态 / 路线图
 
+**已完成**
+
 - [x] 目录化：大厅自包含于本文件夹，根目录不再承载任何构建配置
-- [x] 真实房间生命周期（容量、分配、解散、掉线清理）——双客户端 E2E 全过
+- [x] 房间生命周期（容量、分配、解散、掉线清理）——双客户端 E2E 全过
+- [x] 显式建房（`create_room`）+ 房间可见性由房主控制（`set_room_public`）+ 凭房间号加入
+- [x] 房间大厅流程：准备 → 全员就绪 → 房主开局（平台组件 RoomLobbyPanel）
 - [x] 输入上行 / 快照下行转发（哑中继模式）
-- [x] game-sdk 收敛为唯一 WS 客户端（三份重复实现已合一）
-- [x] portal 唯一入口（删除 apps/portal 重复入口，根 Vite :5178 即门户）
-- [x] 成绩上报：`POST /api/scores` + `GET /api/leaderboard`（内存版，重启即清；持久化待 docker-compose 阶段）
-- [x] **多人联机参考实现：PoseSnake 3D**：多条蛇同场（主机权威 + 花名册顺序自动迁移主机），
-      走 @lobby/game-sdk 进房（匹配/房间列表 ?room= 直连两路）；旧 SnakeArena 代码在 git 历史
-- [x] 大厅暗色街机主题 + 实时房间一键加入（`join_room` 协议 + `?room=` 参数，E2E 已验证）
-- [x] 亮色 4399 风首页（分类筛选 + 紧凑瓦片墙 + 侧栏）与游戏详情页（`/game/:id`）
+- [x] game-sdk 收敛为唯一 WS 客户端
+- [x] 成绩上报：`POST /api/scores` + `GET /api/leaderboard`，**四道闸门**（玩家开关 / 作品开关 / 平台总闸 / 写入减量）
 - [x] 账号系统：注册/登录/会话（SQLite + argon2），成绩持久化入库并关联账号
-- [x] 游戏目录数据化：`GET /api/games` + 自助登记（`/submit-game` 表单），上架零代码
-- [ ] docker-compose 常驻部署（含 nginx 的 /ws 反代 + 成绩持久化）
-- [ ] 嵌入契约（iframe + postMessage 身份注入），供 PingpongGame 等外部独立游戏接入
-- [ ] 房主中途离开的战局恢复策略（当前：接管者以最后快照续跑，已够用）
+- [x] 游戏目录数据化：`GET /api/games` + 自助登记（开发者中心表单 / CLI），上架零代码
+- [x] 审核状态机：`pending → approved → offline`（+ `rejected` / `deleted`），作者自主编辑/下架/移除
+- [x] **我的作品**工作台（用户中心 / 开发者中心共用作品卡）
+- [x] 内置游戏全员 3D 化：Pose Cars 3D（障碍赛 · 弯道 · 加速带）、PoseSnake 3D（第一人称 · 圆管蛇身）
+- [x] 体感管线：MediaPipe Worker 化（GPU delegate，推理零主线程阻塞）+ VideoFrame 原生帧
+- [x] 对局沉浸：GameDock（Header 退场 → 小球回弹入场）+ 镜头俯角可调（↑↓）
+- [x] 亮色 Neo-Brutalism 设计系统（游戏墙 / 房间大厅 / 审核台 / 作品台）
+
+**待办**
+
+- [ ] **PingpongGame 接入嵌入契约**（`lobby-embed.js` 已就绪，Pingpong 侧尚未引入 → 目前是裸 iframe，无身份注入与成绩回传）
+- [ ] 个人数据导出接口（防锁定承诺，用户中心底部仍挂着"路线图中"）
+- [ ] 房主中途离开的战局恢复（当前：花名册顺序自动迁移主机；断开即解散，无宽限期）
+- [ ] docker-compose 常驻部署（数据库持久化 + nginx COEP 分流 + /ws 反代）
+- [ ] 排行榜公信力：当前成绩由客户端自报（娱乐定位）；需公信力时按升级路径加服务器席位
