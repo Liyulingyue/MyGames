@@ -142,6 +142,83 @@ export default function Developer() {
 
   const cli = `node register.mjs ./game.meta.json \\\n  --lobby ${typeof location !== 'undefined' ? location.origin : ''} \\\n  --key ${freshKey ?? 'dk_xxx'}`
 
+  // —— 快速接入片段（零安装，可复制粘贴）——
+  const [quickCopied, setQuickCopied] = useState<'meta' | 'snippet' | null>(null)
+  const origin = typeof location !== 'undefined' ? location.origin : ''
+  const demoId = slug.trim() || 'my-game'
+  const quickMeta = JSON.stringify(
+    {
+      id: demoId,
+      name: name.trim() || '我的游戏',
+      url: url.trim() || `${origin}/`,
+      icon: icon.trim() || '🎮',
+      description: description.trim(),
+      cats: cats.length ? cats : ['外接'],
+      playerCounts: playerCounts,
+      allowScores: allowScores,
+    },
+    null,
+    2
+  )
+  const quickSnippet = `<!-- ① 引入大厅 SDK（零依赖，单文件） -->
+<script src="${origin}/lobby.js"></script>
+
+<!-- ② 接入大厅：拿身份 / 进房 / 收发消息 / 报成绩 -->
+<script>
+  const lobby = new Lobby.Game({
+    gameId: '${demoId}',
+    playerName: 'Alice',          // 省略则取 URL ?player=
+    lobbyUrl: '${origin}',        // 跨源部署时必填；同源可省略
+    devKey: '${freshKey ?? 'dk_xxx'}',   // 用于登记归属
+  })
+
+  // 进房（大厅按作品分配房间）
+  lobby.joinGame({ maxPlayers: 2 })
+
+  // 收：别人的输入（你是主机时用它驱动全场）
+  lobby.on('peer_action', ({ from, payload }) => {
+    console.log('来自', from, '的输入', payload)
+  })
+
+  // 收：主机快照
+  lobby.on('game_state', ({ from, payload }) => {
+    console.log('主机', from, '的快照', payload)
+  })
+
+  // 发：你的输入（→ 房内其他人）
+  lobby.sendAction({ move: 'left', power: 0.7 })
+
+  // 发：快照（仅主机）
+  // lobby.sendState({ tick: 42, ball: { x: 1, y: 2 } })
+
+  // 一局结束：上报成绩（玩家开关默认关，需用户同意）
+  // lobby.reportScore(finalScore)
+</script>`
+
+  const copyText = async (text: string, which: 'meta' | 'snippet') => {
+    try {
+      await navigator.clipboard.writeText(text)
+      setQuickCopied(which)
+      setTimeout(() => setQuickCopied(null), 1500)
+    } catch {
+      // 剪贴板不可用（非安全上下文）时退化：选中文本由用户手动复制
+      const ta = document.createElement('textarea')
+      ta.value = text
+      ta.style.position = 'fixed'
+      ta.style.opacity = '0'
+      document.body.appendChild(ta)
+      ta.select()
+      try {
+        document.execCommand('copy')
+        setQuickCopied(which)
+        setTimeout(() => setQuickCopied(null), 1500)
+      } catch {
+        /* ignore */
+      }
+      document.body.removeChild(ta)
+    }
+  }
+
   return (
     <Layout>
       <Header title="🔑 开发者中心" showBack />
@@ -386,6 +463,48 @@ export default function Developer() {
                   ))}
                 </div>
               )}
+            </div>
+
+            <div className="glass-card rounded-3xl p-6">
+              <p className="font-extrabold text-gray-900 mb-1">快速接入（零安装）</p>
+              <p className="text-xs text-gray-500 font-medium mb-4 leading-relaxed">
+                不想装 npm？把下面两段复制粘贴进你的游戏页面即可——
+                一段是元数据 JSON，一段是接入代码。也可以把接入须知喂给大模型让它生成。
+              </p>
+
+              {/* ① 元数据 JSON */}
+              <p className="text-xs font-extrabold text-gray-700 mb-1.5">① 作品元数据（game.meta.json）</p>
+              <div className="relative">
+                <pre className="border-2 border-[var(--ink)] rounded-xl p-3 pr-12 text-[11px] font-mono overflow-x-auto leading-relaxed bg-[var(--ink)] text-[#d8f999]">
+{quickMeta}
+                </pre>
+                <button
+                  onClick={() => copyText(quickMeta, 'meta')}
+                  className="absolute top-2 right-2 px-2 py-1 rounded-lg text-[10px] font-extrabold border-2 border-[#d8f999] text-[#d8f999] hover:bg-[#d8f999] hover:text-[var(--ink)] transition-all"
+                >
+                  {quickCopied === 'meta' ? '✓ 已复制' : '复制'}
+                </button>
+              </div>
+
+              {/* ② 接入代码片段 */}
+              <p className="text-xs font-extrabold text-gray-700 mb-1.5 mt-4">② 接入代码（粘进 HTML 即可）</p>
+              <div className="relative">
+                <pre className="border-2 border-[var(--ink)] rounded-xl p-3 pr-12 text-[11px] font-mono overflow-x-auto leading-relaxed bg-[var(--ink)] text-[#d8f999]">
+{quickSnippet}
+                </pre>
+                <button
+                  onClick={() => copyText(quickSnippet, 'snippet')}
+                  className="absolute top-2 right-2 px-2 py-1 rounded-lg text-[10px] font-extrabold border-2 border-[#d8f999] text-[#d8f999] hover:bg-[#d8f999] hover:text-[var(--ink)] transition-all"
+                >
+                  {quickCopied === 'snippet' ? '✓ 已复制' : '复制'}
+                </button>
+              </div>
+
+              <p className="text-xs text-gray-400 mt-3 font-medium leading-relaxed">
+                <b className="text-gray-600">lobby.js</b> 是零依赖单文件 SDK：直连大厅 WebSocket 拿身份、
+                进房/建房、收发输入与快照、上报成绩。纯 HTML 游戏也能用（无需 npm / 构建工具）。
+                {freshKey && '（把上面片段里的 dk_xxx 换成你刚生成的 Key 即可自动完成登记归属）'}
+              </p>
             </div>
 
             <div className="glass-card rounded-3xl p-6">

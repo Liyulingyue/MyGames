@@ -144,6 +144,9 @@ node register.mjs ./game.meta.json --lobby http://<lobby> --key dk_xxx
 策略（服务端执行）：新 id 进审核队列；本人重注册=更新元数据；**URL 变更回待审**；他人 id 拒绝。
 联机对战与成绩上报仍是选做的高级包（SDK / 嵌入契约，见下）。
 
+> **给 AI 编程助手的提示词**：把本文「零安装接入」与「游戏接入指南」两节贴给大模型，
+> 它就能生成可直接运行的接入代码——不需要装包、不需要读源码。
+
 ## 房间生命周期（联机标准流程）
 
 ```text
@@ -169,6 +172,51 @@ node register.mjs ./game.meta.json --lobby http://<lobby> --key dk_xxx
 **准备与开局的协议**（哑中继，不动后端）：client 发 `player_action {t:'ready'}` →
 房主聚合 ready 集合 → 1Hz 大厅广播 → 房主 `game_state {t:'start'}` → 全员同帧进对局。
 中途加入者收到 `phase:'playing'` 的快照会**自动进场**。
+
+## 零安装接入（复制粘贴即可）
+
+不想装 npm、也没有构建工具？**两段文本，粘进你的游戏页面即可**——纯 HTML/JS 的游戏也能接入大厅。
+
+**① 引入 SDK（零依赖单文件）**
+
+```html
+<script src="https://<lobby-host>/lobby.js"></script>
+```
+
+**② 接入代码**
+
+```html
+<script>
+  const lobby = new Lobby.Game({
+    gameId: 'my-game',        // 作品 id（与登记时一致）
+    playerName: 'Alice',      // 省略则取 URL ?player=
+    lobbyUrl: 'https://<lobby-host>',   // 跨源部署时必填；同源可省略
+    devKey: 'dk_xxx',        // 用于登记归属
+  })
+
+  lobby.joinGame({ maxPlayers: 2 })          // 进房
+  lobby.on('peer_action', ({ from, payload }) => {})  // 收别人输入
+  lobby.on('game_state',  ({ from, payload }) => {})  // 收主机快照
+  lobby.sendAction({ move: 'left' })         // 发你的输入
+  // lobby.sendState({ tick: 42 })            // 发快照（仅主机）
+  // lobby.reportScore(finalScore)            // 一局结束上报成绩
+</script>
+```
+
+**开发者中心 `/developer` 的「快速接入」面板**实时生成上面两段（连同填好的元数据 JSON），
+一键复制即可——**或者把那段接入须知喂给大模型，让它生成含这两行的代码**。
+
+`lobby.js` 能力：connect / joinGame / joinRoom / createRoom / sendAction / sendState /
+sendChat / on(event) / registerGame(meta)（用 JS 完成登记，免填表）/ reportScore /
+isHost() / me()。与 npm 版 `@lobby/game-sdk` 协议一致。
+
+**三个接入入口的分工**：
+
+| 入口 | 适用 | 通道 |
+|------|------|------|
+| `lobby.js`（零依赖） | 任意页面，纯 HTML/JS，无构建 | 直连 `/ws` |
+| `@lobby/game-sdk`（npm） | 有构建工具的 TS/React 项目 | 直连 `/ws` |
+| `lobby-embed.js` | 游戏被大厅 **iframe 承载**（外接游戏） | postMessage |
 
 ## 游戏接入指南
 
