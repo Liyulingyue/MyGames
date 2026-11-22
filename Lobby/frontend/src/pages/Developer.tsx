@@ -8,6 +8,14 @@ import { Header, Layout } from '../components'
 import { useCatalog } from '../games/catalog'
 import { useAuthStore } from '../store/authStore'
 import MyWorkCard from './games/MyWorkCard'
+import { parseMetaJson, metaTemplate } from './metaJson'
+
+/**
+ * 零安装快速接入面板的可见开关。
+ * 功能（lobby.js 零依赖 SDK + 可复制片段）已就绪并经 E2E 验证，
+ * 暂不在页面露出——待零安装接入成为主推路径时置 true 即可。
+ */
+const SHOW_QUICK_ACCESS = false
 
 const PALETTE: [string, string, string][] = [
   ['🔵 蓝', '#38bdf8', '#2563eb'],
@@ -34,8 +42,13 @@ export default function Developer() {
   const [freshKey, setFreshKey] = useState<string | null>(null)
   const [keyBusy, setKeyBusy] = useState(false)
   const [copied, setCopied] = useState(false)
+  // 注意：所有 useState 必须排在下面的 `if (!user) return` 之前（Hooks 规则）
+  const [quickCopied, setQuickCopied] = useState<'meta' | 'snippet' | null>(null)
 
   // 登记表单
+  const [jsonOpen, setJsonOpen] = useState(false)
+  const [jsonText, setJsonText] = useState('')
+  const [jsonMsg, setJsonMsg] = useState<string | null>(null)
   const [name, setName] = useState('')
   const [slug, setSlug] = useState('')
   const [url, setUrl] = useState('')
@@ -142,8 +155,25 @@ export default function Developer() {
 
   const cli = `node register.mjs ./game.meta.json \\\n  --lobby ${typeof location !== 'undefined' ? location.origin : ''} \\\n  --key ${freshKey ?? 'dk_xxx'}`
 
+  /** 粘贴 JSON → 解析 → 填入表单（填完仍可改，再提交审核） */
+  const applyJson = () => {
+    const { meta, error } = parseMetaJson(jsonText)
+    if (error) {
+      setJsonMsg(error)
+      return
+    }
+    if (meta.id) setSlug(meta.id.toLowerCase())
+    if (meta.name) setName(meta.name)
+    if (meta.url) setUrl(meta.url)
+    if (meta.icon) setIcon(meta.icon)
+    if (meta.description) setDescription(meta.description)
+    if (meta.cats) setCats(meta.cats)
+    if (meta.instructions) setInstructions(meta.instructions.join('\n'))
+    if (meta.playerCounts) setPlayerCounts(meta.playerCounts)
+    if (meta.allowScores !== undefined) setAllowScores(meta.allowScores)
+    setJsonMsg('✓ 已填入表单——确认后点下方「提交审核」')
+  }
   // —— 快速接入片段（零安装，可复制粘贴）——
-  const [quickCopied, setQuickCopied] = useState<'meta' | 'snippet' | null>(null)
   const origin = typeof location !== 'undefined' ? location.origin : ''
   const demoId = slug.trim() || 'my-game'
   const quickMeta = JSON.stringify(
@@ -248,6 +278,66 @@ export default function Developer() {
                 {formStatus.message}
               </p>
             )}
+
+            {/* 粘贴 JSON 导入（LLM 生成的 meta.json 直接粘进来） */}
+            <div className="mb-5 rounded-2xl border-2 border-[var(--ink)] bg-[var(--paper)]/60">
+              <button
+                type="button"
+                onClick={() => setJsonOpen((v) => !v)}
+                className="w-full flex items-center justify-between px-4 py-3 text-left"
+              >
+                <span className="text-sm font-extrabold text-gray-800">
+                  📋 粘贴 JSON 导入
+                  <span className="ml-2 text-[11px] font-bold text-gray-500">
+                    （有 game.meta.json？或让大模型生成一份，粘进来自动填表）
+                  </span>
+                </span>
+                <span className="text-xs font-extrabold text-gray-500">
+                  {jsonOpen ? '收起 ▲' : '展开 ▼'}
+                </span>
+              </button>
+              {jsonOpen && (
+                <div className="px-4 pb-4">
+                  <textarea
+                    value={jsonText}
+                    onChange={(e) => setJsonText(e.target.value)}
+                    placeholder={'{\n  "id": "my-game",\n  "name": "我的游戏",\n  "url": "https://example.com/game",\n  "icon": "🎮",\n  "description": "一句话介绍",\n  "cats": ["外接"],\n  "playerCounts": [1, 2]\n}'}
+                    rows={7}
+                    className="w-full px-3 py-2.5 rounded-xl border-2 border-[var(--ink)] bg-white text-xs font-mono leading-relaxed resize-y"
+                  />
+                  <div className="flex gap-2 mt-2 flex-wrap items-center">
+                    <button
+                      type="button"
+                      onClick={applyJson}
+                      className="btn-primary px-4 py-2 rounded-xl text-xs font-extrabold"
+                    >
+                      ⤵ 解析并填入表单
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setJsonText(metaTemplate())
+                        setJsonMsg(null)
+                      }}
+                      className="px-3 py-2 rounded-xl text-xs font-extrabold border-2 border-[var(--ink)] bg-white"
+                    >
+                      填入模板
+                    </button>
+                    {jsonMsg && (
+                      <span
+                        className={`text-xs font-bold ${jsonMsg.startsWith('✓') ? 'text-[#16a34a]' : 'text-[var(--bad)]'}`}
+                      >
+                        {jsonMsg}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-gray-500 mt-2 font-medium leading-relaxed">
+                    解析只是<strong>帮你填表</strong>，填完仍可修改，确认无误再提交审核——
+                    JSON 导入是加速器，不是绕过审核的后门。
+                  </p>
+                </div>
+              )}
+            </div>
 
             <form onSubmit={submitGame} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -465,8 +555,10 @@ export default function Developer() {
               )}
             </div>
 
+            {/* 快速接入（零安装）面板：功能已就绪（lobby.js 零依赖 SDK），
+                暂不在页面露出——等零安装接入成为主推路径时再启用。 */}
+            {SHOW_QUICK_ACCESS && (
             <div className="glass-card rounded-3xl p-6">
-              <p className="font-extrabold text-gray-900 mb-1">快速接入（零安装）</p>
               <p className="text-xs text-gray-500 font-medium mb-4 leading-relaxed">
                 不想装 npm？把下面两段复制粘贴进你的游戏页面即可——
                 一段是元数据 JSON，一段是接入代码。也可以把接入须知喂给大模型让它生成。
@@ -506,6 +598,7 @@ export default function Developer() {
                 {freshKey && '（把上面片段里的 dk_xxx 换成你刚生成的 Key 即可自动完成登记归属）'}
               </p>
             </div>
+            )}
 
             <div className="glass-card rounded-3xl p-6">
               <p className="font-extrabold text-gray-900 mb-3">部署时注册（CLI 用法）</p>
