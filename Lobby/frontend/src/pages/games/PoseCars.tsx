@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { GameDock } from '../../components'
-import { Camera, GameStartPanel, startGameLoop, sfx } from '../../games/kit'
+import { Camera, GameStartPanel, startGameLoop, sfx, useScoreReport } from '../../games/kit'
 import { SettingsRow, SettingsSlider, SettingsSeg, SettingsToggle } from './settings-ui'
 
 /**
@@ -341,6 +341,10 @@ export default function PoseCars() {
   }, [])
 
   // ================= 游戏状态机 =================
+  // 成绩上报（玩家开关默认关；完赛上报一次里程）
+  const { enabled: scoreEnabled, toggle: toggleScore, reportBest: reportScoreBest, resetSession: resetScoreSession } =
+    useScoreReport('pose-cars')
+
   const startGame = useCallback(() => {
     playerXRef.current = 0
     steerRef.current = 0
@@ -363,6 +367,7 @@ export default function PoseCars() {
     setPadState('none')
     setGameOver(false)
     setGameStarted(true)
+    resetScoreSession()
 
     // 加速/减速带按难度铺在全程
     const casual = difficultyRef.current === 'casual'
@@ -579,8 +584,10 @@ export default function PoseCars() {
       setGameOver(true)
       sfx.match()
       sfx.score()
+      // 成绩 = 行驶里程（米）——越大越好，排行榜可比
+      void reportScoreBest(Math.round(travelledRef.current))
     }
-  }, [])
+  }, [reportScoreBest])
 
   // ================= 渲染（终点门架 + 镜头）=================
   const render = useCallback(() => {
@@ -687,6 +694,14 @@ export default function PoseCars() {
             setMuted(!v)
             sfx.setMuted(!v)
           }}
+        />
+      </SettingsRow>
+      <SettingsRow label="成绩上报">
+        <SettingsToggle
+          checked={scoreEnabled}
+          onChange={() => toggleScore()}
+          onLabel="开"
+          offLabel="关（不记录）"
         />
       </SettingsRow>
       <SettingsRow label="操控">

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { GameDock } from '../../components'
-import { Camera, GameStartPanel, startGameLoop, sfx, type Direction } from '../../games/kit'
+import { Camera, GameStartPanel, startGameLoop, sfx, useScoreReport, type Direction } from '../../games/kit'
 import { SettingsRow, SettingsSeg, SettingsToggle } from './settings-ui'
 
 const GRID_SIZE = 25
@@ -15,6 +15,9 @@ export default function PoseSnake1() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   
   const [score, setScore] = useState(0)
+  const scoreRef = useRef(0)
+  // 成绩上报（玩家开关默认关；一局结束上报一次）
+  const { enabled: scoreEnabled, toggle: toggleScore, reportBest: reportScoreBest } = useScoreReport('pose-snake')
   const [controlMode, setControlMode] = useState<'pose' | 'keyboard'>('pose')
   const [gameStarted, setGameStarted] = useState(false)
   const [gameOver, setGameOver] = useState(false)
@@ -174,6 +177,7 @@ export default function PoseSnake1() {
       gameOverRef.current = true
       setGameOver(true)
       sfx.crash()
+      void reportScoreBest(scoreRef.current) // 一局一次（开关关时内部跳过）
       return
     }
 
@@ -188,6 +192,7 @@ export default function PoseSnake1() {
       newBody.push({ ...snakeRef.current })
       bodySizeRef.current++
       setScore(s => s + 1)
+      scoreRef.current += 1
       sfx.eat()
       generateFood()
     }
@@ -214,6 +219,14 @@ export default function PoseSnake1() {
             setMuted(!v)
             sfx.setMuted(!v)
           }}
+        />
+      </SettingsRow>
+      <SettingsRow label="成绩上报">
+        <SettingsToggle
+          checked={scoreEnabled}
+          onChange={() => toggleScore()}
+          onLabel="开"
+          offLabel="关（不记录）"
         />
       </SettingsRow>
       <SettingsRow label="操控">

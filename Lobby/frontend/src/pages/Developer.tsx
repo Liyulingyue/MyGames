@@ -43,6 +43,8 @@ export default function Developer() {
   const [description, setDescription] = useState('')
   const [instructions, setInstructions] = useState('')
   const [playerCounts, setPlayerCounts] = useState<number[]>([1])
+  /** 平台托管成绩开关（关闭则该作品不接收任何成绩写入——保护大厅） */
+  const [allowScores, setAllowScores] = useState(false)
   const [cats, setCats] = useState<string[]>([])
   const [palette, setPalette] = useState(0)
   const [formError, setFormError] = useState<string | null>(null)
@@ -119,6 +121,7 @@ export default function Developer() {
           color2: PALETTE[palette][2],
           cats,
           playerCounts,
+          allowScores,
           instructions: instructions.split('\n').map((l) => l.trim()).filter(Boolean),
           url: url.trim(),
         }),
@@ -248,6 +251,25 @@ export default function Developer() {
                   : '单机'}
               </p>
             </div>
+          </div>
+          <div>
+            <label className="flex items-start gap-2.5 p-3 rounded-xl border-2 border-[var(--ink)] bg-white cursor-pointer">
+              <input
+                type="checkbox"
+                checked={allowScores}
+                onChange={(e) => setAllowScores(e.target.checked)}
+                className="mt-0.5 scale-110"
+              />
+              <span>
+                <span className="block text-xs font-extrabold text-gray-800">
+                  启用平台托管成绩
+                </span>
+                <span className="block text-[11px] text-gray-500 font-medium mt-0.5 leading-relaxed">
+                  开启后玩家可在游戏内自愿上报成绩（默认关闭）。大厅侧对同一玩家同一作品
+                  只保留最好成绩并限流，避免成绩写入打爆大厅。
+                </span>
+              </span>
+            </label>
           </div>
           <div>
             <label className="text-xs font-extrabold text-gray-500 mb-1.5 block">简介</label>

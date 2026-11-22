@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { GameDock } from '../../components'
-import { Camera, GameStartPanel, createMpSession, startGameLoop, sfx, type MpSession } from '../../games/kit'
+import { Camera, GameStartPanel, createMpSession, startGameLoop, sfx, useScoreReport, type MpSession } from '../../games/kit'
 import { Header } from '../../components'
 import RoomLobbyPanel from '../../components/RoomLobbyPanel'
 import { SettingsRow, SettingsSlider, SettingsSeg, SettingsToggle } from './settings-ui'
@@ -264,6 +264,10 @@ export default function PoseSnake3D() {
     slot.z = (Math.random() * 2 - 1) * (ARENA_HALF - 6)
   }, [])
 
+  // 成绩上报（玩家开关默认关；一局结束上报一次最佳分）
+  const { enabled: scoreEnabled, toggle: toggleScore, reportBest: reportScoreBest, resetSession: resetScoreSession } =
+    useScoreReport('pose-snake-2')
+
   const startGame = useCallback(() => {
     headingRef.current = Math.PI // 朝 -z 方向出发
     posXRef.current = 0
@@ -277,8 +281,9 @@ export default function PoseSnake3D() {
     setScore(0)
     setGameOver(false)
     setGameStarted(true)
+    resetScoreSession()
     for (const f of foodsRef.current) spawnFood(f)
-  }, [spawnFood])
+  }, [spawnFood, resetScoreSession])
 
   const resetGame = useCallback(() => {
     gameStartedRef.current = false
@@ -653,6 +658,7 @@ export default function PoseSnake3D() {
       gameOverRef.current = true
       setGameOver(true)
       sfx.crash()
+      void reportScoreBest(scoreRef.current) // 一局一次（开关关时内部直接跳过）
       return
     }
 
@@ -677,11 +683,12 @@ export default function PoseSnake3D() {
           gameOverRef.current = true
           setGameOver(true)
           sfx.crash()
+          void reportScoreBest(scoreRef.current)
           return
         }
       }
     }
-  }, [spawnFood])
+  }, [spawnFood, reportScoreBest])
 
   // ================= 渲染（追尾镜头 + 小地图）=================
   const render = useCallback(() => {
@@ -926,6 +933,14 @@ export default function PoseSnake3D() {
             setMuted(!v)
             sfx.setMuted(!v)
           }}
+        />
+      </SettingsRow>
+      <SettingsRow label="成绩上报">
+        <SettingsToggle
+          checked={scoreEnabled}
+          onChange={() => toggleScore()}
+          onLabel="开"
+          offLabel="关（不记录）"
         />
       </SettingsRow>
       <SettingsRow label="操控">

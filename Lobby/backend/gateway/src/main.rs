@@ -46,6 +46,8 @@ struct AppState {
     conns: RwLock<HashMap<String, Connection>>,
     /// SQLite：用户 / 会话 / 成绩（持久化）
     db: db::Db,
+    /// 成绩上报限流：(用户或游客名|游戏) → 上次上报时间戳
+    score_rate: tokio::sync::Mutex<HashMap<String, i64>>,
 }
 
 /// POST /api/scores 请求体
@@ -98,6 +100,7 @@ async fn main() {
         rooms: RwLock::new(HashMap::new()),
         conns: RwLock::new(HashMap::new()),
         db: db::Db::open(&db_path()).expect("open sqlite db"),
+        score_rate: tokio::sync::Mutex::new(HashMap::new()),
     });
     catalog::seed(&state.db);
     auth::ensure_admin(&state.db);
@@ -639,29 +642,100 @@ async fn submit_score(
     if name.is_empty() || name.len() > 32 || payload.game_type.trim().is_empty() {
         return Json(serde_json::json!({ "ok": false, "error": "invalid player_name or game_type" }));
     }
+    // 平台总闸：过载应急时一键停写（SCORES_ENABLED=0）
+    if std::env::var("SCORES_ENABLED")
+        .map(|v| v == "0" || v.eq_ignore_ascii_case("false"))
+        .unwrap_or(false)
+    {
+        return Json(serde_json::json!({ "ok": false, "error": "平台成绩系统已暂停" }));
+    }
     let user_id = auth::authenticate(&state.db, &headers).map(|(id, _)| id);
     let at = now_secs() as i64;
+    let game_type = payload.game_type.trim().to_string();
+
+    // 作品闸：该作品是否允许平台托管成绩（开发者显式开启）
+    let allowed: bool = {
+        let conn = state.db.0.lock().unwrap();
+        conn.query_row(
+            "SELECT allow_scores FROM games WHERE id = ?1",
+            rusqlite::params![game_type],
+            |r| r.get::<_, i64>(0),
+        )
+        .map(|v| v != 0)
+        .unwrap_or(false)
+    };
+    if !allowed {
+        return Json(serde_json::json!({ "ok": false, "error": "该作品未启用平台托管成绩" }));
+    }
+
+    // 限流闸：同（用户或游客名, 游戏）最小间隔 30s——防刷防打爆
+    {
+        let mut rl = state.score_rate.lock().await;
+        let key = format!("{}|{}", user_id.map(|u| u.to_string()).unwrap_or_else(|| name.clone()), game_type);
+        let now = now_secs() as i64;
+        if let Some(&last) = rl.get(&key) {
+            if now - last < 30 {
+                return Json(serde_json::json!({ "ok": false, "error": "上报过于频繁，请稍后再试" }));
+            }
+        }
+        rl.insert(key, now);
+    }
 
     let rank: u32 = {
         let conn = state.db.0.lock().unwrap();
-        if let Err(e) = conn.execute(
-            "INSERT INTO scores (game_type, player, user_id, score, at) VALUES (?1, ?2, ?3, ?4, ?5)",
-            rusqlite::params![payload.game_type, name, user_id, payload.score as i64, at],
-        ) {
-            error!("insert score: {}", e);
-            return Json(serde_json::json!({ "ok": false, "error": "db error" }));
+        let score = payload.score as i64;
+        // 减量闸：登录用户同人同游戏只保留最好成绩（UPSERT，不累积行数）
+        if let Some(uid) = user_id {
+            if let Err(e) = conn.execute(
+                "INSERT INTO scores (game_type, player, user_id, score, at) VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(user_id, game_type) DO UPDATE SET
+                     score = MAX(score, excluded.score),
+                     player = CASE WHEN excluded.score > score THEN excluded.player ELSE player END,
+                     at = CASE WHEN excluded.score > score THEN excluded.at ELSE at END
+                 WHERE excluded.score > score",
+                rusqlite::params![game_type, name, uid, score, at],
+            ) {
+                error!("insert score: {}", e);
+                return Json(serde_json::json!({ "ok": false, "error": "db error" }));
+            }
+        } else {
+            // 游客：同名则取优（无唯一索引，靠查询实现减量）
+            let existing: Option<i64> = conn
+                .query_row(
+                    "SELECT id FROM scores WHERE user_id IS NULL AND game_type = ?1 AND player = ?2",
+                    rusqlite::params![game_type, name],
+                    |r| r.get(0),
+                )
+                .ok();
+            match existing {
+                Some(id) => {
+                    let _ = conn.execute(
+                        "UPDATE scores SET score = ?2, at = ?3 WHERE id = ?1 AND score < ?2",
+                        rusqlite::params![id, score, at],
+                    );
+                }
+                None => {
+                    if let Err(e) = conn.execute(
+                        "INSERT INTO scores (game_type, player, user_id, score, at) VALUES (?1, ?2, NULL, ?3, ?4)",
+                        rusqlite::params![game_type, name, score, at],
+                    ) {
+                        error!("insert score: {}", e);
+                        return Json(serde_json::json!({ "ok": false, "error": "db error" }));
+                    }
+                }
+            }
         }
         // 名次 = 比我分高的条数 + 1
         (1 + conn
             .query_row(
                 "SELECT COUNT(*) FROM scores WHERE game_type = ?1 AND score > ?2",
-                rusqlite::params![payload.game_type, payload.score as i64],
+                rusqlite::params![game_type, score],
                 |r| r.get::<_, i64>(0),
             )
             .unwrap_or(0)) as u32
     };
 
-    info!("score submitted: {} {} -> rank {}", payload.game_type, payload.score, rank);
+    info!("score submitted: {} {} -> rank {}", game_type, payload.score, rank);
     Json(serde_json::json!({ "ok": true, "rank": rank }))
 }
 

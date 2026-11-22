@@ -26,6 +26,8 @@ export interface CatalogGame {
   status?: string
   reviewNote?: string
   ownerUserId?: number
+  /** 该作品是否允许平台托管成绩（作品级开关） */
+  allowScores?: boolean
 }
 
 /** 人数显示派生：单人 → N人；连续区间 → min-max人；离散 → a/b/c人 */

@@ -19,6 +19,8 @@ export interface MyWork {
   cats?: string[]
   instructions?: string[]
   playerCounts?: number[]
+  /** 该作品是否允许平台托管成绩 */
+  allowScores?: boolean
 }
 
 const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
@@ -43,6 +45,7 @@ export default function MyWorkCard({ work, token, onChanged }: Props) {
   const [description, setDescription] = useState(work.description ?? '')
   const [icon, setIcon] = useState(work.icon)
   const [url, setUrl] = useState(work.url ?? '')
+  const [allowScores, setAllowScores] = useState(!!work.allowScores)
 
   const badge = STATUS_BADGE[work.status] ?? STATUS_BADGE.pending
 
@@ -76,6 +79,7 @@ export default function MyWorkCard({ work, token, onChanged }: Props) {
     setDescription(work.description ?? '')
     setIcon(work.icon)
     setUrl(work.url ?? '')
+    setAllowScores(!!work.allowScores)
     setEditing((e) => !e)
     setMsg(null)
   }
@@ -85,6 +89,7 @@ export default function MyWorkCard({ work, token, onChanged }: Props) {
       name: name.trim() || work.name,
       description,
       icon: icon.trim() || work.icon,
+      allowScores,
       ...(url.trim() !== (work.url ?? '') ? { url: url.trim() } : {}),
     })
   }
@@ -163,6 +168,17 @@ export default function MyWorkCard({ work, token, onChanged }: Props) {
             placeholder="游戏地址（改地址会回到待审核）"
             className="w-full input-field px-3 py-1.5 text-xs"
           />
+          <label className="flex items-start gap-2 text-[11px] font-bold text-gray-600 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={allowScores}
+              onChange={(e) => setAllowScores(e.target.checked)}
+              className="mt-0.5"
+            />
+            <span>
+              启用平台托管成绩（玩家自愿上报；关闭则不接收任何成绩写入）
+            </span>
+          </label>
           <div className="flex gap-2">
             <button
               onClick={save}

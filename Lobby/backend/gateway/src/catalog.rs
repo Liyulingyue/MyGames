@@ -36,6 +36,9 @@ pub struct CatalogGame {
     pub review_note: String,
     #[serde(rename = "ownerUserId", skip_serializing_if = "Option::is_none")]
     pub owner_user_id: Option<i64>,
+    /// 是否允许平台托管成绩（作品级开关：开发者显式开启）
+    #[serde(rename = "allowScores")]
+    pub allow_scores: bool,
 }
 
 /// 审核队列条目（管理台用，多一个提交者名字）
@@ -105,8 +108,8 @@ pub fn seed(db: &Db) {
     let conn = db.0.lock().unwrap();
     for g in BUILTIN {
         let _ = conn.execute(
-            "INSERT OR IGNORE INTO games (id, name, description, icon, players, color1, color2, cats, kind, path, url, supports_room_join, instructions, status, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 'approved', ?14)",
+            "INSERT OR IGNORE INTO games (id, name, description, icon, players, color1, color2, cats, kind, path, url, supports_room_join, instructions, status, allow_scores, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 'approved', 1, ?14)",
             params![
                 g.id,
                 g.name,
@@ -127,7 +130,7 @@ pub fn seed(db: &Db) {
     }
 }
 
-const GAME_COLS: &str = "id, name, description, icon, players, color1, color2, cats, kind, path, url, supports_room_join, player_counts, instructions, status, review_note, owner_user_id";
+const GAME_COLS: &str = "id, name, description, icon, players, color1, color2, cats, kind, path, url, supports_room_join, player_counts, instructions, status, review_note, owner_user_id, allow_scores";
 
 fn row_to_game(r: &rusqlite::Row) -> rusqlite::Result<CatalogGame> {
     Ok(CatalogGame {
@@ -148,6 +151,7 @@ fn row_to_game(r: &rusqlite::Row) -> rusqlite::Result<CatalogGame> {
         status: r.get(14)?,
         review_note: r.get(15)?,
         owner_user_id: r.get(16)?,
+        allow_scores: r.get::<_, i64>(17)? != 0,
     })
 }
 
@@ -185,12 +189,12 @@ pub fn claim_builtins_for_admin(db: &Db, admin_id: i64) -> usize {
     let conn = db.0.lock().unwrap();
     let mut n = 0;
     for g in BUILTIN {
-        n += conn
-            .execute(
-                "UPDATE games SET owner_user_id = ?1 WHERE id = ?2",
-                rusqlite::params![admin_id, g.id],
-            )
-            .unwrap_or(0);
+        // 内置游戏允许平台托管成绩（玩家侧开关仍默认关）
+        let _ = conn.execute(
+            "UPDATE games SET owner_user_id = ?1, allow_scores = 1 WHERE id = ?2",
+            rusqlite::params![admin_id, g.id],
+        );
+        n += 1;
     }
     n
 }
@@ -277,6 +281,9 @@ pub struct SubmitPayload {
     /// 支持的人数集合（气泡多选；含 ≥2 即多人，仅 [1] 即单机）
     #[serde(default)]
     pub player_counts: Vec<i64>,
+    /// 是否允许平台托管成绩（开发者显式开关——保护大厅写入）
+    #[serde(default)]
+    pub allow_scores: bool,
     pub url: String,
 }
 
@@ -302,6 +309,9 @@ pub struct MyGameAction {
     pub instructions: Option<Vec<String>>,
     #[serde(default)]
     pub player_counts: Option<Vec<i64>>,
+    /// 是否允许平台托管成绩（作者可改）
+    #[serde(default)]
+    pub allow_scores: Option<bool>,
     #[serde(default)]
     pub url: Option<String>,
 }
@@ -361,7 +371,8 @@ pub async fn my_game_action_handler(
                     icon = COALESCE(?4, icon), cats = COALESCE(?5, cats),
                     instructions = COALESCE(?6, instructions),
                     player_counts = COALESCE(?7, player_counts),
-                    url = COALESCE(?8, url), status = ?9
+                    url = COALESCE(?8, url), status = ?9,
+                    allow_scores = COALESCE(?10, allow_scores)
                  WHERE id = ?1",
                 rusqlite::params![
                     game_id,
@@ -377,6 +388,7 @@ pub async fn my_game_action_handler(
                         .map(|c| serde_json::to_string(&c).unwrap_or_default()),
                     payload.url.map(|u| u.trim().to_string()),
                     new_status,
+                    payload.allow_scores.map(|v| v as i64),
                 ],
             );
             match res {
@@ -606,7 +618,7 @@ pub async fn submit_handler(
 
     let result = match existing {
         None => conn.execute(
-            "INSERT INTO games (id, name, description, icon, players, color1, color2, cats, kind, url, supports_room_join, player_counts, instructions, owner_user_id, status, created_at)
+            "INSERT INTO games (id, name, description, icon, players, color1, color2, cats, kind, url, supports_room_join, player_counts, instructions, owner_user_id, status, allow_scores, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'external', ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
             params![
                 id,
@@ -623,11 +635,12 @@ pub async fn submit_handler(
                 instructions_json,
                 owner,
                 status,
+                payload.allow_scores as i64,
                 now_secs() as i64
             ],
         ),
         Some(_) => conn.execute(
-            "UPDATE games SET name = ?2, description = ?3, icon = ?4, players = ?5, color1 = ?6, color2 = ?7, cats = ?8, url = ?9, supports_room_join = ?10, player_counts = ?11, instructions = ?12, owner_user_id = ?13, status = ?14
+            "UPDATE games SET name = ?2, description = ?3, icon = ?4, players = ?5, color1 = ?6, color2 = ?7, cats = ?8, url = ?9, supports_room_join = ?10, player_counts = ?11, instructions = ?12, owner_user_id = ?13, status = ?14, allow_scores = ?15
              WHERE id = ?1",
             params![
                 id,
@@ -643,7 +656,8 @@ pub async fn submit_handler(
                 counts_json,
                 instructions_json,
                 owner,
-                status
+                status,
+                payload.allow_scores as i64
             ],
         ),
     };

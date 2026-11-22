@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS games (
     reviewed_by        INTEGER,
     reviewed_at        INTEGER,
     offlined_by_admin  INTEGER NOT NULL DEFAULT 0,
+    allow_scores      INTEGER NOT NULL DEFAULT 0,
     created_at         INTEGER NOT NULL
 );
 "#;
@@ -85,6 +86,24 @@ impl Db {
         // 管理员强制下架标记：作者不能自行恢复被管理员下架的作品
         let _ = conn.execute_batch(
             "ALTER TABLE games ADD COLUMN offlined_by_admin INTEGER NOT NULL DEFAULT 0",
+        );
+        // 作品级成绩开关（默认关闭：平台不替开发者决定是否托管成绩）
+        let _ = conn.execute_batch(
+            "ALTER TABLE games ADD COLUMN allow_scores INTEGER NOT NULL DEFAULT 0",
+        );
+        // 存量成绩去重：同人同游戏只留最好成绩（窗口函数按分数降序取 rn=1）
+        let _ = conn.execute_batch(
+            "DELETE FROM scores WHERE user_id IS NOT NULL AND rowid NOT IN (
+                 SELECT rowid FROM (
+                     SELECT rowid, ROW_NUMBER() OVER (
+                         PARTITION BY user_id, game_type ORDER BY score DESC, at ASC
+                     ) AS rn FROM scores WHERE user_id IS NOT NULL
+                 ) WHERE rn = 1
+             )",
+        );
+        // 唯一索引（UPSERT 减量的前提；建不出来不影响功能，只是行数不减）
+        let _ = conn.execute_batch(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_scores_user_game ON scores(user_id, game_type) WHERE user_id IS NOT NULL",
         );
         Ok(Db(Mutex::new(conn)))
     }

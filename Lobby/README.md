@@ -94,10 +94,29 @@ REST：`GET /health`、`GET /api/games`、`GET /api/rooms`（当前房间与人�
 | 接口 | 说明 |
 |------|------|
 | `GET /api/games` | 全部已上架游戏（内置种子 + 自助登记） |
-| `POST /api/games/submit` | 自助登记外部单机游戏：`{id(小写slug), name, url, icon?, players?, color1?, color2?, cats?, description?, instructions?}`，字段服务端校验；**管理员提交即时上架，其他人进入待审队列** |
+| `POST /api/games/submit` | 自助登记外部单机游戏：`{id(小写slug), name, url, icon?, players?, color1?, color2?, cats?, description?, instructions?, allowScores?}`，字段服务端校验；**管理员提交即时上架，其他人进入待审队列** |
 | `GET /api/admin/games` | 管理员审核台（待审优先 + 全部记录） |
-| `POST /api/admin/games/:id/review` | 审核动作 `{approve, note?}`，通过上架 / 驳回 |
+| `POST /api/admin/games/:id/review` | 审核动作 `{action: approve\|reject\|offline\|restore, note?}`：通过 / 驳回 / **下架** / 重新上架 |
+| `POST /api/admin/games/:id/delete` | 管理员彻底删除（有成绩关联时拒绝，防数据断链） |
 | `GET /api/mine/games` | 提交者查询自己的游戏与审核状态 |
+| `POST /api/mine/games/:id` | 作者自助操作 `{action: edit\|unpublish\|republish\|remove\|restore}` |
+
+**审核状态机**：`pending`(待审) → `approved`(已上架) → `offline`(已下架)；`rejected`(已驳回) / `deleted`(已移除)。
+治理边界：**改 URL 回待审**（平台不替作者担保新地址）；**管理员强制下架的作品作者不能自行恢复**
+（`offlined_by_admin` 标记）；作者可自行编辑/下架/移除（自主权）。
+
+### 成绩上报：四道闸门（保护大厅写入）
+
+成绩必须依赖大厅记录，因此写入受四道闸门约束，缺一不写：
+
+| 闸门 | 位置 | 默认 | 说明 |
+|------|------|------|------|
+| ① 玩家开关 | 游戏内 ⚙️ 设置（`games/kit/scoreReport.ts`） | **关** | 不开则一个字节都不发 |
+| ② 作品开关 | 开发者登记表单 / 作品卡编辑 | 关（内置游戏开） | 作品未开启 → 服务端拒收 |
+| ③ 平台总闸 | 环境变量 `SCORES_ENABLED=0` | 开 | 过载应急一键停写 |
+| ④ 写入减量 | 服务端 | — | 同人同游戏**只留最好成绩**（UPSERT）+ 30s 限流 |
+
+客户端只在**一局结束时上报一次**（会话内最佳分），不逐帧刷。
 
 前端入口：**开发者中心 `/developer`**（Header 头像进入，或登录后从用户中心）——
 同一页面集成：开发者 Key 生成/轮换 · 部署时 CLI 注册（下载 register.mjs + meta 示例）·

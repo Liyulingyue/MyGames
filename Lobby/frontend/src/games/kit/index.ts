@@ -13,3 +13,10 @@ export { sfx } from './sfx'
 export { useMediaPipePose, type EngineInfo } from './useMediaPipePose'
 export { type Direction } from './usePoseDetection'
 export { createMpSession, type MpSession, type MpSessionOptions } from './multiplayer'
+export {
+  useScoreReport,
+  reportScore,
+  readScoreReportEnabled,
+  writeScoreReportEnabled,
+  type ScoreReportResult,
+} from './scoreReport'
