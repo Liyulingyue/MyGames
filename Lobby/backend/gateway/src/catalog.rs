@@ -82,11 +82,11 @@ const BUILTIN: &[BuiltinGame] = &[
         instructions: "[\"这是给外部游戏开发者看的参考实现\",\"源码：frontend/public/embed-demo.html\",\"接入只需一行 <script src=/lobby-embed.js>\"]",
     },
     BuiltinGame {
-        id: "pose-snake", name: "PoseSnake (四向)",
-        description: "姿态控制贪吃蛇 - 挥手操控，上下左右移动",
-        icon: "🐍", players: "1-1", c1: "#4ade80", c2: "#059669", cats: "[\"体感\"]",
-        kind: "internal", target: "/games/pose-snake", room_join: 0, counts: "[1]",
-        instructions: "[\"站立在摄像头前\",\"挥手控制蛇的移动方向\"]",
+        id: "gomoku", name: "五子棋",
+        description: "回合制五子棋 - 人机对战或大厅联机对弈，落子无悔",
+        icon: "⚫", players: "1-2", c1: "#d9c89e", c2: "#b89b6c", cats: "[\"回合制\",\"多人\"]",
+        kind: "internal", target: "/games/gomoku", room_join: 1, counts: "[2]",
+        instructions: "[\"黑方先行，五子连珠即胜\",\"单人模式对战内置 AI\",\"联机模式走大厅房间，2 人到齐自动开局\",\"落子无悔——想清楚再点\"]",
     },
     BuiltinGame {
         id: "pose-snake-2", name: "PoseSnake 3D (第一人称)",

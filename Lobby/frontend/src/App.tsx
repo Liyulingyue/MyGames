@@ -8,7 +8,7 @@ import Developer from './pages/Developer'
 import AdminReview from './pages/AdminReview'
 import ExternalGameHost from './pages/games/ExternalGameHost'
 import { useCatalog } from './games/catalog'
-import PoseSnake1 from './pages/games/PoseSnake1'
+import Gomoku from './pages/games/Gomoku'
 import PoseSnake2 from './pages/games/PoseSnake2'
 import PoseCars from './pages/games/PoseCars'
 
@@ -29,7 +29,7 @@ export default function App() {
         <Route path="/developer" element={<Developer />} />
         <Route path="/admin" element={<AdminReview />} />
         <Route path="/games/ext/:id" element={<ExternalGameHost />} />
-        <Route path="/games/pose-snake" element={<PoseSnake1 />} />
+        <Route path="/games/gomoku" element={<Gomoku />} />
         <Route path="/games/pose-snake-2" element={<PoseSnake2 />} />
         <Route path="/games/pose-cars" element={<PoseCars />} />
       </Routes>

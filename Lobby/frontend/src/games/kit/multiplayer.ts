@@ -38,6 +38,8 @@ export interface MpSession {
   sendInput(payload: unknown): void
   /** 快照广播（主机用 → 房内其他人收到 game_state） */
   sendSnapshot(payload: unknown): void
+  /** 输入/消息上行（→ 房内其他人收到 peer_action）——游戏自定义语义 */
+  sendAction(payload: unknown): void
   onSnapshot(cb: (payload: any, from: string) => void): void
   onInput(cb: (from: string, payload: any) => void): void
   onPeers(cb: (players: RoomPlayer[], iAmHost: boolean) => void): void
@@ -114,6 +116,7 @@ export function createMpSession(opts: MpSessionOptions): MpSession {
     setPublic: (v) => client.setRoomPublic(v),
     sendInput: (payload) => client.sendAction(payload),
     sendSnapshot: (payload) => client.sendState(payload),
+    sendAction: (payload) => client.sendAction(payload),
     onSnapshot: (cb) => snapshotCbs.push(cb),
     onInput: (cb) => inputCbs.push(cb),
     onPeers: (cb) => peersCbs.push(cb),
