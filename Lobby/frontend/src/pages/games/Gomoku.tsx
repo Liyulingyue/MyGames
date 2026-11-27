@@ -111,7 +111,8 @@ export default function Gomoku() {
   const boardRef = useRef<Cell[]>(new Array(N * N).fill(0) as Cell[])
   const turnRef = useRef<1 | 2>(1)
   const myColorRef = useRef<1 | 2>(1)
-  const movesRef = useRef(0)
+  /** 落子历史（悔棋 / 步数用） */
+  const movesRef = useRef<Array<{ x: number; y: number; color: 1 | 2 }>>([])
   const hoverRef = useRef<{ x: number; y: number } | null>(null)
   const winRef = useRef<0 | 1 | 2>(0)
   const rematchRef = useRef(false)
@@ -147,8 +148,8 @@ export default function Gomoku() {
       const b = boardRef.current
       if (b[y * N + x] !== 0) return false
       b[y * N + x] = color
-      movesRef.current += 1
-      setMoves(movesRef.current)
+      movesRef.current.push({ x, y, color })
+      setMoves(movesRef.current.length)
       sfxStone()
       if (checkWin(b, x, y, color)) {
         winRef.current = color
@@ -188,7 +189,7 @@ export default function Gomoku() {
       // 2 人到齐 → 自动开局（房主执黑先行）
       if (players.length >= 2 && !gameStartedRef.current) {
         boardRef.current = new Array(N * N).fill(0) as Cell[]
-        movesRef.current = 0
+        movesRef.current = []
         winRef.current = 0
         rematchRef.current = false
         myColorRef.current = host ? 1 : 2
@@ -211,10 +212,18 @@ export default function Gomoku() {
         if (turnRef.current === opp) applyMove(x, y, opp)
         return
       }
+      // 对方认输 → 我方胜
+      if (payload?.t === 'gomoku-resign' && !gameOverRef.current) {
+        winRef.current = myColorRef.current
+        setWinner(myColorRef.current)
+        setGameOver(true)
+        sfx.score()
+        return
+      }
       // 对方请求再局：双方幂等重置（棋盘非空时才执行一次）
-      if (payload?.t === 'gomoku-rematch' && (movesRef.current > 0 || winRef.current !== 0)) {
+      if (payload?.t === 'gomoku-rematch' && (movesRef.current.length > 0 || winRef.current !== 0)) {
         boardRef.current = new Array(N * N).fill(0) as Cell[]
-        movesRef.current = 0
+        movesRef.current = []
         winRef.current = 0
         rematchRef.current = false
         setWinner(0)
@@ -240,7 +249,7 @@ export default function Gomoku() {
   // —— 游戏流程 ——
   const startSolo = useCallback(() => {
     boardRef.current = new Array(N * N).fill(0) as Cell[]
-    movesRef.current = 0
+    movesRef.current = []
     winRef.current = 0
     myColorRef.current = 1
     turnRef.current = 1
@@ -263,6 +272,38 @@ export default function Gomoku() {
     gameStartedRef.current = false
     setGameStarted(false)
   }, [])
+
+  // 认输：单人=AI 胜；联机=通知对方（对方判胜）
+  const resign = useCallback(() => {
+    if (!gameStartedRef.current || gameOverRef.current || winRef.current !== 0) return
+    const loser: 1 | 2 = gameMode === 'mp' ? myColorRef.current : 1
+    const winnerC = (3 - loser) as 1 | 2
+    winRef.current = winnerC
+    setWinner(winnerC)
+    setGameOver(true)
+    sfx.crash()
+    if (gameMode === 'mp') mpRef.current?.sendAction({ t: 'gomoku-resign' })
+  }, [gameMode])
+
+  // 悔棋（仅人机）：撤掉 AI 应手与自己的上一手，回到自己回合
+  const undo = useCallback(() => {
+    if (gameMode !== 'ai' || !gameStartedRef.current || gameOverRef.current || winRef.current !== 0) return
+    if (aiTimerRef.current) {
+      window.clearTimeout(aiTimerRef.current)
+      aiTimerRef.current = null
+      setAiThinking(false)
+    }
+    const pop = () => {
+      const m = movesRef.current.pop()
+      if (m) boardRef.current[m.y * N + m.x] = 0
+      return m
+    }
+    if (turnRef.current === 2) pop() // AI 刚落的子
+    pop() // 自己的上一手
+    turnRef.current = 1
+    setTurn(1)
+    setMoves(movesRef.current.length)
+  }, [gameMode])
 
   // 玩家落子（棋盘点击）
   const onCanvasClick = useCallback(
@@ -322,9 +363,9 @@ export default function Gomoku() {
     // 联机再局：通知对方，双方幂等重置
     rematchRef.current = true
     mpRef.current?.sendAction({ t: 'gomoku-rematch' })
-    if (movesRef.current > 0 || winRef.current !== 0) {
+    if (movesRef.current.length > 0 || winRef.current !== 0) {
       boardRef.current = new Array(N * N).fill(0) as Cell[]
-      movesRef.current = 0
+      movesRef.current = []
       winRef.current = 0
       setWinner(0)
       setGameOver(false)
@@ -454,6 +495,24 @@ export default function Gomoku() {
         {/* 状态条 */}
         <div className="w-full flex items-center justify-center gap-2 pt-4 z-20 flex-wrap px-4">
           {gameStarted && !gameOver && <span className="tag">{turnLabel}</span>}
+          {gameStarted && !gameOver && <span className="tag">🗂 步数 {moves}</span>}
+          {gameStarted && !gameOver && gameMode === 'ai' && (
+            <button
+              onClick={undo}
+              disabled={moves === 0}
+              className="tag cursor-pointer hover:text-[var(--brand)] disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              ↩ 悔棋
+            </button>
+          )}
+          {gameStarted && !gameOver && (
+            <button
+              onClick={resign}
+              className="tag cursor-pointer hover:text-[var(--bad)]"
+            >
+              🏳️ 认输
+            </button>
+          )}
           {mpRoom && <span className="tag">🌐 房间 {mpRoom.slice(0, 6)} · {mpCount} 人 · {iAmHost ? '主机' : '客机'}</span>}
           {mpRoom && gameStarted && (
             <button
@@ -530,7 +589,9 @@ export default function Gomoku() {
           <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/60">
             <div className="bg-white border-2 border-[var(--ink)] rounded-3xl shadow-[8px_8px_0_var(--ink)] p-8 text-center">
               <span className="text-2xl font-extrabold block mb-2">{winnerLabel}</span>
-              {winner === 1 && <span className="text-[var(--bad)] font-extrabold text-lg block mb-1">五子连珠！</span>}
+              {winner === 1 && (
+                <span className="text-[var(--bad)] font-extrabold text-lg block mb-1">五子连珠！</span>
+              )}
               <span className="text-xs text-gray-400 font-bold block mb-5">
                 共 {moves} 手 · {gameMode === 'mp' ? `房间 ${mpRoom?.slice(0, 6)}` : '人机对战'}
               </span>
@@ -569,6 +630,7 @@ export default function Gomoku() {
               '横、竖、斜任意方向连成五子即胜',
               '落子无悔——想清楚再点',
               '联机模式走大厅房间：创建/加入 → 2 人到齐自动开局',
+              '状态栏可认输；人机模式支持悔棋',
             ]}
             modes={[
               { key: 'ai', label: '🤖 人机对战', desc: '你对战内置 AI（执黑先行）', icon: '🤖' },
