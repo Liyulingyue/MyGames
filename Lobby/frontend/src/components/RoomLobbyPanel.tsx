@@ -32,6 +32,10 @@ interface RoomLobbyPanelProps {
   isPublic?: boolean
   /** 房主切换可见性；非房主传 null/undefined 隐藏开关 */
   onTogglePublic?: (() => void) | null
+  /** 连接/进房错误（来自 useRoomSession.error），null = 无 */
+  error?: string | null
+  /** 开局最少人数（默认 2；与游戏侧 hostStart 的门槛保持一致） */
+  minPlayers?: number
 }
 
 export default function RoomLobbyPanel({
@@ -45,8 +49,11 @@ export default function RoomLobbyPanel({
   subtitle,
   isPublic = true,
   onTogglePublic = null,
+  error = null,
+  minPlayers = 2,
 }: RoomLobbyPanelProps) {
-  const allReady = players.length > 0 && players.every((p) => p.ready)
+  const allReady = players.length >= minPlayers && players.every((p) => p.ready)
+  const iAmReady = myReadyStyle(players, myId)
 
   return (
     <div className="fixed inset-0 z-20 overflow-y-auto flex items-center justify-center p-6">
@@ -70,6 +77,11 @@ export default function RoomLobbyPanel({
         <p className="text-[11px] text-gray-400 font-bold mb-4">
           {subtitle ?? '等待开局'} · {isHost ? '你是房主 👑' : '等待房主开局'}
         </p>
+        {error && (
+          <p className="text-[11px] font-extrabold text-[var(--bad)] bg-[#fee2e2] border-2 border-[var(--bad)] rounded-xl px-3 py-2 mb-4">
+            ⚠ {error}
+          </p>
+        )}
         <ul className="space-y-2 mb-5">
           {players.map((p) => (
             <li
@@ -140,8 +152,12 @@ export default function RoomLobbyPanel({
         </button>
         <p className="text-[11px] text-gray-400 mt-4 text-center font-bold">
           {isHost
-            ? '全员准备后即可开局 · 房间已出现在大厅列表，其他人可加入'
-            : '你已准备就绪——等待房主按下开局'}
+            ? isPublic
+              ? '全员准备后即可开局 · 房间已出现在大厅列表，其他人可加入'
+              : '全员准备后即可开局 · 私密房间凭房间号加入'
+            : iAmReady
+              ? '你已准备就绪——等待房主按下开局'
+              : '准备后等待房主开局 · 也可把房间号分享给朋友'}
         </p>
       </div>
     </div>

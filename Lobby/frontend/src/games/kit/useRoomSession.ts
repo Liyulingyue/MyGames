@@ -67,6 +67,12 @@ export function useRoomSession({ gameId, maxPlayers = 2, minPlayers = 2 }: UseRo
   const [lobbyPlayers, setLobbyPlayers] = useState<LobbyPlayer[]>([])
   const [myReady, setMyReady] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const myReadyRef = useRef(false)
+  myReadyRef.current = myReady
+  /** 主动退出中：抑制 leave 引发的 'closed'/'error' 幽灵提示 */
+  const leavingRef = useRef(false)
+  /** 最近一次花名册的房主 id（用于识别主机迁移） */
+  const lastHostIdRef = useRef<string | null>(null)
 
   // 游戏侧回调（refs：游戏重渲染不重挂处理器）
   const beginCbRef = useRef<((isHost: boolean) => void) | null>(null)
@@ -110,13 +116,33 @@ export function useRoomSession({ gameId, maxPlayers = 2, minPlayers = 2 }: UseRo
     beginCbRef.current?.(hostNow())
   }, [hostNow])
 
+  /** 退出房间：断开会话并复位状态（主动退出中抑制 closed/error 幽灵提示） */
+  const leave = useCallback(() => {
+    leavingRef.current = true
+    clientRef.current?.leaveGame()
+    clientRef.current?.disconnect()
+    clientRef.current = null
+    startedRef.current = false
+    setPhase('none')
+    setRoomId(null)
+    setPlayers([])
+    playersRef.current = []
+    setMyId(null)
+    setMyReady(false)
+    readySetRef.current = new Set()
+    setLobbyPlayers([])
+    setError(null)
+  }, [])
+
   // —— 会话启动：三路进房 ——
   const start = useCallback(
     (opts: StartRoomOptions = {}) => {
       if (startedRef.current) return
       startedRef.current = true
+      leavingRef.current = false
       setPhase('lobby')
       setError(null)
+      setIsPublic(true)
 
       const client = new LobbyClient()
       clientRef.current = client
@@ -127,6 +153,7 @@ export function useRoomSession({ gameId, maxPlayers = 2, minPlayers = 2 }: UseRo
         myIdRef.current = info.player_id
         playersRef.current = info.players || []
         setPlayers(info.players || [])
+        lastHostIdRef.current = info.players?.[0]?.id ?? null
         if (info.public != null) setIsPublic(!!info.public)
       })
       client.on('room_state', (info: any) => {
@@ -135,6 +162,17 @@ export function useRoomSession({ gameId, maxPlayers = 2, minPlayers = 2 }: UseRo
         if (info.public != null) setIsPublic(!!info.public)
         const alive = new Set(playersRef.current.map((p) => p.id))
         readySetRef.current = new Set([...readySetRef.current].filter((id) => alive.has(id)))
+        // 主机迁移（花名册第一位变更）：聚合名单随旧主机丢失——
+        // 新主机找回自己的准备状态，客机重新上报，名单一轮内自愈
+        const newHostId = playersRef.current[0]?.id ?? null
+        if (lastHostIdRef.current != null && newHostId !== lastHostIdRef.current) {
+          if (hostNow()) {
+            if (myReadyRef.current && myIdRef.current) readySetRef.current.add(myIdRef.current)
+          } else if (myReadyRef.current) {
+            clientRef.current?.sendAction({ t: 'ready', v: true })
+          }
+        }
+        lastHostIdRef.current = newHostId
         if (hostNow()) {
           // 房主是准备名单的聚合者：从本地 readySet 重建并广播
           broadcastRef.current?.()
@@ -172,14 +210,41 @@ export function useRoomSession({ gameId, maxPlayers = 2, minPlayers = 2 }: UseRo
         inputCbRef.current?.('__host__', payload)
       })
       client.on('status', (s: string) => {
-        if (s === 'closed') setError('连接断开——请刷新重试')
+        if (s === 'open') {
+          // 首连成功 / 自动重连成功：清除断线提示
+          setError(null)
+          return
+        }
+        if (s === 'closed' && !leavingRef.current) {
+          // SDK 会自动重连并重进房；如实提示，重连成功（open）后清除
+          setError('连接断开——正在重连…')
+        }
+      })
+      client.on('error', (e: any) => {
+        if (leavingRef.current) return
+        const msg = e?.message || '连接出错，请重试'
+        if (e?.code === 'room_not_found' || e?.code === 'room_full') {
+          // 进房失败（房间号失效/房间已满）：退回开始面板并告知原因，不闲置在假大厅
+          leave()
+          setError(msg)
+          return
+        }
+        setError(msg)
       })
 
       client.connect()
+      // 大厅建房链接带 ?max=（目录登记的多人上限）：作为本局容量覆盖
+      let maxForSession = maxPlayers
+      try {
+        const urlMax = Number(new URLSearchParams(window.location.search).get('max'))
+        if (Number.isFinite(urlMax) && urlMax >= 1) maxForSession = urlMax
+      } catch {
+        /* ignore */
+      }
       const name = opts.playerName ?? playerName()
-      if (opts.create) client.createRoom(gameId, { playerName: name, maxPlayers })
+      if (opts.create) client.createRoom(gameId, { playerName: name, maxPlayers: maxForSession })
       else if (opts.roomId) client.joinRoom(opts.roomId, { playerName: name })
-      else client.joinGame(gameId, { playerName: name, maxPlayers })
+      else client.joinGame(gameId, { playerName: name, maxPlayers: maxForSession })
     },
     [gameId, maxPlayers, begin, playerName]
   )
@@ -190,22 +255,6 @@ export function useRoomSession({ gameId, maxPlayers = 2, minPlayers = 2 }: UseRo
     const t = window.setInterval(() => broadcastRef.current?.(), 1000)
     return () => window.clearInterval(t)
   }, [phase, isHost])
-
-  const leave = useCallback(() => {
-    clientRef.current?.leaveGame()
-    clientRef.current?.disconnect()
-    clientRef.current = null
-    startedRef.current = false
-    setPhase('none')
-    setRoomId(null)
-    setPlayers([])
-    playersRef.current = []
-    setMyId(null)
-    setMyReady(false)
-    readySetRef.current = new Set()
-    setLobbyPlayers([])
-    setError(null)
-  }, [])
 
   /** 准备/取消准备（房主本地聚合；客机单播给房主） */
   const toggleReady = useCallback(() => {
@@ -274,6 +323,7 @@ export function useRoomSession({ gameId, maxPlayers = 2, minPlayers = 2 }: UseRo
     isHost,
     isPublic,
     count: players.length,
+    minPlayers,
     lobbyPlayers,
     myReady,
     error,

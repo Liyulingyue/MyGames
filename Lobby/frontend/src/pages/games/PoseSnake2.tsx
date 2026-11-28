@@ -889,6 +889,8 @@ export default function PoseSnake3D() {
             subtitle="PoseSnake 3D"
             isPublic={room.isPublic}
             onTogglePublic={room.isHost ? room.togglePublic : null}
+            error={room.error}
+            minPlayers={room.minPlayers}
           />
           </div>
         </>

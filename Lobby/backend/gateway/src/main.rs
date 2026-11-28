@@ -338,9 +338,10 @@ async fn join_room(
             let existing = if force_new {
                 None
             } else {
-                rooms
-                    .values_mut()
-                    .find(|r| r.game_type == payload.game_type && r.players.len() < r.max_players)
+                // 匹配只复用公开房间（私密房间凭房间号加入，不接陌生匹配）
+                rooms.values_mut().find(|r| {
+                    r.game_type == payload.game_type && r.public && r.players.len() < r.max_players
+                })
             };
 
             match existing {

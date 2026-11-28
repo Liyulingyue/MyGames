@@ -524,6 +524,8 @@ export default function Gomoku() {
               subtitle="五子棋"
               isPublic={room.isPublic}
               onTogglePublic={room.isHost ? room.togglePublic : null}
+              error={room.error}
+              minPlayers={room.minPlayers}
             />
           </div>
         </>
@@ -589,6 +591,8 @@ export default function Gomoku() {
               <button
                 onClick={() => {
                   setOpponentLeft(false)
+                  // 剩我一人且不再打：退房（否则公开房间仍会被匹配进来，对方卡在大厅）
+                  room.leave()
                   gameStartedRef.current = false
                   setGameStarted(false)
                 }}
