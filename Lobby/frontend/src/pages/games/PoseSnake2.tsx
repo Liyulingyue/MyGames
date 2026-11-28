@@ -115,6 +115,8 @@ export default function PoseSnake3D() {
     inputSteer: number
   }>>(new Map())
   const tubePoolRef = useRef<Map<string, import('three').Mesh>>(new Map())
+  /** 差分编码：各蛇上次快照发出时的轨迹长度（新增 = 当前长度 - 上次长度） */
+  const trailSentRef = useRef<Map<string, number>>(new Map())
 
   // —— Three.js refs ——
   const rendererRef = useRef<import('three').WebGLRenderer | null>(null)
@@ -321,12 +323,29 @@ export default function PoseSnake3D() {
     for (const s of snap.snakes ?? []) {
       if (s.id === me) {
         if (s.score !== scoreRef.current) { scoreRef.current = s.score; setScore(s.score) }
+        // 位置软校准：与主机模型偏离 > 3 米（晚加入/主机迁移/长期积分漂移）时硬吸附一次
+        const ddx = s.x - posXRef.current
+        const ddz = s.z - posZRef.current
+        if (ddx * ddx + ddz * ddz > 9) {
+          posXRef.current = s.x
+          posZRef.current = s.z
+          headingRef.current = s.h
+          pathRef.current = []
+        }
         continue
       }
       const prevState = remoteSnakesRef.current.get(s.id)
-      const path: PathPoint[] = []
-      const trail: number[] = s.trail ?? []
-      for (let i = 0; i + 1 < trail.length; i += 2) path.push({ x: trail[i], z: trail[i + 1] })
+      // 差分轨迹：f=1 全量替换；否则新采样点接在缓存轨迹头部并按 k 修剪
+      const d: number[] = s.d ?? []
+      const add: PathPoint[] = []
+      for (let i = 0; i + 1 < d.length; i += 2) add.push({ x: d[i], z: d[i + 1] })
+      let path: PathPoint[]
+      if (s.f === 1 || !prevState || prevState.path.length === 0) {
+        path = add
+      } else {
+        path = add.concat(prevState.path)
+        if (typeof s.k === 'number' && path.length > s.k) path.length = s.k
+      }
       rebuilt.set(s.id, {
         name: s.name, x: s.x, z: s.z, heading: s.h,
         path, score: s.score, len: s.len,
@@ -533,16 +552,28 @@ export default function PoseSnake3D() {
             }
           }
         }
-        // 快照下行 15Hz：所有蛇（粗路径）+ 果实
+        // 快照下行 15Hz：差分编码——每蛇只发上次快照后新增的采样点，
+        // 首帧/轨迹清空（撞墙重生）时发全量；带宽较全量编码削减 ~95%
         snapTxRef.current += dt * 1000
         if (snapTxRef.current >= 66) {
           snapTxRef.current = 0
           const stepDist = speed * dt
-          const encode = (trail: PathPoint[], len: number) => {
+          const encode = (id: string, trail: PathPoint[], len: number) => {
             const maxIdx2 = Math.min(trail.length - 1, Math.ceil((len * SPACING + 1.4) / stepDist))
+            const keep = maxIdx2 < 0 ? 0 : Math.floor(maxIdx2 / 3) + 1
+            const sentLen = trailSentRef.current.get(id) ?? 0
+            // 轨迹被清空/截断（撞墙重生、晚加入）时退回全量
+            const full = sentLen <= 0 || trail.length < sentLen
             const out: number[] = []
-            for (let i = 0; i <= maxIdx2; i += 3) out.push(+trail[i].x.toFixed(2), +trail[i].z.toFixed(2))
-            return out
+            if (full) {
+              for (let i = 0; i <= maxIdx2; i += 3) out.push(+trail[i].x.toFixed(2), +trail[i].z.toFixed(2))
+            } else {
+              // 新增点位于轨迹头部（path.unshift 前插），按同一 1/3 采样栅格取出
+              const newMax = Math.min(trail.length - sentLen - 1, maxIdx2)
+              for (let i = 0; i <= newMax; i += 3) out.push(+trail[i].x.toFixed(2), +trail[i].z.toFixed(2))
+            }
+            trailSentRef.current.set(id, trail.length)
+            return { d: out, f: full ? 1 : 0, k: keep }
           }
           const snakes = [
             {
@@ -550,13 +581,13 @@ export default function PoseSnake3D() {
               len: Math.min(START_BODY + scoreRef.current * 2, MAX_BODY),
               x: +posXRef.current.toFixed(2), z: +posZRef.current.toFixed(2),
               h: +headingRef.current.toFixed(3), colorIdx: 0,
-              trail: encode(path, Math.min(START_BODY + scoreRef.current * 2, MAX_BODY)),
+              ...encode(myIdRef.current ?? '', path, Math.min(START_BODY + scoreRef.current * 2, MAX_BODY)),
             },
             ...Array.from(remoteSnakesRef.current.entries()).map(([id, rs], idx) => ({
               id, name: rs.name, score: rs.score, len: rs.len,
               x: +rs.x.toFixed(2), z: +rs.z.toFixed(2),
               h: +rs.heading.toFixed(3), colorIdx: rs.colorIdx || ((idx + 1) % MP_COLORWAY.length),
-              trail: encode(rs.path, rs.len),
+              ...encode(id, rs.path, rs.len),
             })),
           ]
           // 主机快照走 game_state 下行（sendState）；客机转向输入走 peer_action（sendAction）
