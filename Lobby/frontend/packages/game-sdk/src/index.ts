@@ -108,6 +108,8 @@ export class LobbyClient {
     | { kind: 'game'; gameType: string; maxPlayers?: number; playerName?: string }
     | { kind: 'room'; roomId: string; playerName?: string }
     | null = null
+  /** 握手期间（CONNECTING）的排队消息，onopen 按序补发 */
+  private pendingOnOpen: WSMessage[] = []
   readonly heartbeatIntervalMs: number
   readonly rejoin: boolean
 
@@ -133,8 +135,16 @@ export class LobbyClient {
     ws.onopen = () => {
       this.attempts = 0
       this.emit('status', 'open' satisfies ConnStatus)
+      // 补发握手期间的排队消息；其中含进房类消息时视为本次会话的 join，跳过 rejoin 防重复进房
+      const queued = this.pendingOnOpen
+      this.pendingOnOpen = []
+      let hasJoin = false
+      for (const m of queued) {
+        if (m.msg_type === 'join_room' || m.msg_type === 'join_game' || m.msg_type === 'create_room') hasJoin = true
+        this.ws?.send(JSON.stringify(m))
+      }
       // 断线重连后自动重进房（带齐身份，名字不回退默认值）
-      if (this.rejoin && this.lastJoin) {
+      if (!hasJoin && this.rejoin && this.lastJoin) {
         if (this.lastJoin.kind === 'room') {
           this.send({
             msg_type: 'join_room',
@@ -169,6 +179,7 @@ export class LobbyClient {
     this.manualClose = true
     this.clearReconnect()
     this.stopHeartbeat()
+    this.pendingOnOpen = []
     this.ws?.close()
     this.ws = null
   }
@@ -224,9 +235,15 @@ export class LobbyClient {
     this.send({ msg_type: 'chat', payload: { text } })
   }
 
-  /** 原始消息发送（兼容旧用法） */
+  /** 原始消息发送（兼容旧用法）：OPEN 直发；CONNECTING 排队等 onopen 补发；未连接丢弃 */
   send(msg: WSMessage): void {
-    if (this.connected) this.ws!.send(JSON.stringify(msg))
+    if (this.ws?.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify(msg))
+      return
+    }
+    if (this.ws?.readyState === WebSocket.CONNECTING) {
+      this.pendingOnOpen.push(msg)
+    }
   }
 
   /** 订阅事件，返回退订函数 */

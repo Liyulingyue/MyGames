@@ -343,18 +343,36 @@ export default function PoseSnake3D() {
 
   // 开局（房主 {t:'start'} 广播 / 本地 hostStart / 晚加入快照触发）→ 重置并直接开局
   useEffect(() => {
-    onBegin(() => startGame())
+    onBegin(() => {
+      startGame()
+      // 客机上报真实出生点：主机把它的模型从随机落位吸附过来，双方从同一起点积分
+      if (!isHostRef.current) {
+        sendAction({
+          t: 'spawn',
+          x: +posXRef.current.toFixed(2),
+          z: +posZRef.current.toFixed(2),
+          h: +headingRef.current.toFixed(3),
+        })
+      }
+    })
     onGameInput((from, payload) => {
       if (from === '__host__') {
         applySnapshot(payload)
         return
       }
       const rs = remoteSnakesRef.current.get(from)
-      if (rs && payload?.t === 'steer') {
+      if (!rs) return
+      if (payload?.t === 'steer') {
         rs.inputSteer = Math.max(-0.35, Math.min(0.35, Number(payload.v) || 0))
+      } else if (payload?.t === 'spawn' && isHostRef.current) {
+        // 开局对齐（仅开局时上报一次）：吸附模型出生点
+        rs.x = Number(payload.x) || 0
+        rs.z = Number(payload.z) || 0
+        rs.heading = Number(payload.h) || 0
+        rs.path = []
       }
     })
-  }, [onBegin, onGameInput, applySnapshot, startGame])
+  }, [onBegin, onGameInput, applySnapshot, startGame, sendAction])
 
   // 远端蛇花名册同步：新玩家建槽，离开玩家移除（房间域花名册 → 游戏侧建槽）
   useEffect(() => {

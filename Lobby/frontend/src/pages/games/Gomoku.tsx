@@ -71,11 +71,39 @@ function patternScore(count: number, openEnds: number): number {
   return openEnds > 0 ? 20 : 0
 }
 
-function checkWin(board: ArrayLike<number>, x: number, y: number, color: number): boolean {
+/** (x,y) 落 color 构成的制胜连珠坐标（无则 null）——终局算一次，渲染高亮直接查表 */
+function findWinLine(
+  board: ArrayLike<number>,
+  x: number,
+  y: number,
+  color: number
+): Array<[number, number]> | null {
   for (const [dx, dy] of DIRS) {
-    if (runInfo(board, x, y, dx, dy, color).count >= 5) return true
+    if (runInfo(board, x, y, dx, dy, color).count < 5) continue
+    // 沿该方向退到连珠起点，再正向收集全部同色子
+    let sx = x
+    let sy = y
+    for (;;) {
+      const nx = sx - dx
+      const ny = sy - dy
+      if (nx < 0 || ny < 0 || nx >= N || ny >= N || board[ny * N + nx] !== color) break
+      sx = nx
+      sy = ny
+    }
+    const pts: Array<[number, number]> = []
+    let cx = sx
+    let cy = sy
+    for (;;) {
+      pts.push([cx, cy])
+      const nx = cx + dx
+      const ny = cy + dy
+      if (nx < 0 || ny < 0 || nx >= N || ny >= N || board[ny * N + nx] !== color) break
+      cx = nx
+      cy = ny
+    }
+    if (pts.length >= 5) return pts
   }
-  return false
+  return null
 }
 
 function evalPoint(board: ArrayLike<number>, x: number, y: number, color: number): number {
@@ -118,6 +146,13 @@ export default function Gomoku() {
   const movesRef = useRef<Array<{ x: number; y: number; color: 1 | 2 }>>([])
   const hoverRef = useRef<{ x: number; y: number } | null>(null)
   const winRef = useRef<0 | 1 | 2>(0)
+  /** 制胜连珠坐标集（键 = y*N+x），终局算一次供高亮查表 */
+  const winLineSetRef = useRef<Set<number> | null>(null)
+  /** 棋盘版本号：落子/悔棋/清盘递增，渲染循环据此跳过无变化重绘 */
+  const versionRef = useRef(0)
+  const lastCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const lastVerRef = useRef(-1)
+  const lastHoverRef = useRef('')
   const aiTimerRef = useRef<number | null>(null)
 
   const [gameMode, setGameMode] = useState<'ai' | 'mp'>('ai')
@@ -146,8 +181,9 @@ export default function Gomoku() {
   const sfxStone = useCallback(() => sfx.tone(520, 0.05, 'sine', 0.18), [])
 
   /** 终局统一入口：winRef/gameOverRef 同步置位（漏同步会让悬停虚子/AI 定时器在终局后漏判） */
-  const endGame = useCallback((c: 1 | 2) => {
+  const endGame = useCallback((c: 1 | 2, line: Array<[number, number]> | null = null) => {
     winRef.current = c
+    winLineSetRef.current = line ? new Set(line.map(([x, y]) => y * N + x)) : null
     setWinner(c)
     gameOverRef.current = true
     setGameOver(true)
@@ -168,7 +204,9 @@ export default function Gomoku() {
       boardRef.current = new Array(N * N).fill(0) as Cell[]
       movesRef.current = []
       winRef.current = 0
+      winLineSetRef.current = null
       gameOverRef.current = false
+      versionRef.current++
       turnRef.current = 1
       myColorRef.current = host ? 1 : 2
       setMyColor(host ? 1 : 2)
@@ -190,9 +228,11 @@ export default function Gomoku() {
       b[y * N + x] = color
       movesRef.current.push({ x, y, color })
       setMoves(movesRef.current.length)
+      versionRef.current++
       sfxStone()
-      if (checkWin(b, x, y, color)) {
-        endGame(color)
+      const winLine = findWinLine(b, x, y, color)
+      if (winLine) {
+        endGame(color, winLine)
         sfx.score()
         // 成绩闸门（胜=1 分；开关关时内部跳过）
         if (color === myColorRef.current) void reportScoreBest(1)
@@ -321,6 +361,7 @@ export default function Gomoku() {
     turnRef.current = 1
     setTurn(1)
     setMoves(movesRef.current.length)
+    versionRef.current++
   }, [gameMode, clearAi])
 
   // 玩家落子（棋盘点击）
@@ -385,8 +426,20 @@ export default function Gomoku() {
       raf = requestAnimationFrame(render)
       const canvas = canvasRef.current
       if (!canvas) return
+      const hover = hoverRef.current
+      const hoverKey = hover ? hover.x + ',' + hover.y : ''
+      // 脏检查：棋盘版本 / 悬停位置 / 画布实例都没变就跳过整帧重绘
+      if (
+        canvas === lastCanvasRef.current &&
+        versionRef.current === lastVerRef.current &&
+        hoverKey === lastHoverRef.current
+      )
+        return
       const ctx = canvas.getContext('2d')
       if (!ctx) return
+      lastCanvasRef.current = canvas
+      lastVerRef.current = versionRef.current
+      lastHoverRef.current = hoverKey
       const b = boardRef.current
 
       // 棋盘底
@@ -421,7 +474,6 @@ export default function Gomoku() {
       }
 
       // 悬停虚子（仅轮到我且可落：AI 回合/对方回合不显示，终局后也不显示）
-      const hover = hoverRef.current
       const myTurn =
         gameModeRef.current === 'mp'
           ? turnRef.current === myColorRef.current
@@ -453,8 +505,8 @@ export default function Gomoku() {
           ctx.lineWidth = 2
           ctx.strokeStyle = '#3a352c'
           ctx.stroke()
-          if (winRef.current === c && checkWin(b, x, y, c)) {
-            // 胜利连珠高亮
+          if (winLineSetRef.current?.has(y * N + x)) {
+            // 胜利连珠高亮（终局时算好的制胜五子，不再每帧 checkWin）
             ctx.fillStyle = '#c94f4f'
             ctx.beginPath()
             ctx.arc(px, py, 5, 0, Math.PI * 2)
