@@ -12,7 +12,7 @@ export { startGameLoop, type GameLoopHandle } from './gameLoop'
 export { sfx } from './sfx'
 export { useMediaPipePose, type EngineInfo } from './useMediaPipePose'
 export { type Direction } from './usePoseDetection'
-export { createMpSession, type MpSession, type MpSessionOptions } from './multiplayer'
+export { useRoomSession, type RoomPhase, type StartRoomOptions } from './useRoomSession'
 export {
   useScoreReport,
   reportScore,
