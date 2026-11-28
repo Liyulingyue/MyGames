@@ -87,7 +87,7 @@ game-server 进程（Node，import sim.ts 复用同一份模拟）：
 
 **内部游戏（TS，走 SDK）**
 - [ ] 开发者中心登记（在线表单或 CLI；目录数据化，**上架不需要改大厅代码**）
-- [ ] SDK 或 `games/kit/multiplayer.ts`：`connect → joinGame/joinRoom/createRoom → sendAction/sendState` + 事件回调
+- [ ] SDK，或内置游戏直接用 `games/kit/useRoomSession`（房间域/准备/开局/退出全内建，零胶水）
 - [ ] 选定权威席位并在文档中注明（参照 PoseSnake 3D：主机权威）
 - [ ] 终局上报成绩（受四道闸门约束，见下）
 
@@ -322,7 +322,7 @@ dev server 热更新在经历**目录级重构**（搬文件/删目录）后，�
 
 | 项 | 现状 |
 |----|------|
-| PoseSnake 3D 多人权威席位 | 主机权威（模型①，games/kit/multiplayer.ts） |
+| PoseSnake 3D 多人权威席位 | 主机权威（模型①，games/kit/useRoomSession + PoseSnake2.tsx） |
 | 排行榜公信力 | **信任制**：成绩由客户端自报，可伪造。娱乐定位；需公信力时按升级路径加服务器席位 |
 | 大厅职责 | 哑中继 ✓（已按本文档实现，协议见 README） |
 | 已验证契约 | 房间生命周期 / 双客户端转发 / 嵌入契约 / 鉴权与成绩 / 房间可见性 / 成绩四闸门（均有 E2E） |

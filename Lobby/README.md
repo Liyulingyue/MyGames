@@ -271,20 +271,22 @@ client.sendState({ tick: 42, ball: {...} })       // 快照广播（权威主机
 
 或直接用 zustand 工厂：`createLobbyStore()` → `useGameStore`。
 
-**内置游戏的做法**（推荐照抄，`games/kit/multiplayer.ts` 是可直接复用的会话层）：
-`createMpSession({gameId, playerName, roomId?, createRoom?, maxPlayers})` 拿到会话，
-只需关心四件事：
+**内置游戏的做法**（推荐照抄，`games/kit/useRoomSession` 是可直接复用的房间会话 Hook）：
+声明 `useRoomSession({ gameId, maxPlayers, minPlayers })`，房间域（三路进房 / 房间大厅 /
+准备聚合 / 可见性 / 退出 / 对方认输）全部内建，游戏只写对局域：
 
 ```ts
-const mp = createMpSession({ gameId: 'your-game', playerName, roomId, createRoom })
-mp.isHost()          // 我是权威主机吗（花名册第一位）
-mp.sendInput(payload) // 输入上行 → 对端 peer_action
-mp.sendSnapshot(snap) // 快照广播 → 对端 game_state
-mp.onSnapshot(cb)     // 收主机快照
+const room = useRoomSession({ gameId: 'your-game', maxPlayers: 2 })
+room.start({ create?: true, roomId? })          // 进房（?create=1 / ?room= 自动触发）
+room.onBegin((isHost) => { ... })               // 开局：重置局面，isHost 定先手
+room.onGameInput((from, payload) => { ... })    // 对局消息（ready/resign 已被 Hook 消化）
+room.sendAction({ t: 'move', x, y })            // 输入上行 → 对端 peer_action
+room.sendState(snapshot)                        // 主机快照 → 对端 game_state（带 phase='playing' 可晚加入）
 ```
 
-游戏内参考实现：**PoseSnake 3D**（`games/kit/multiplayer.ts` 会话层 + `PoseSnake2.tsx`
-—— 主机权威、快照 15Hz、转向输入上行、开局面板勾选联机即走大厅房间）。
+游戏内参考实现：**五子棋**（回合制，权威=双方，每步棋即一条消息）与 **PoseSnake 3D**
+（主机权威、快照 15Hz、minPlayers=1 允许单人在房间开局、后到者凭快照晚加入）——
+两者共用同一 Hook，房间域零复制。
 
 ### 路线 B：外部独立游戏（iframe 嵌入契约，PingpongGame 走这条）
 
@@ -355,7 +357,7 @@ ImageBitmap 0.083（迟钝/冻结）→ video 元素 0.138 → **VideoFrame 0.28
 
 1. 在 `frontend/src/pages/games/` 新建页面组件（游戏侧，**不进平台组件库**）
 2. 需要体感 → 用 `games/kit` 的 `Camera` / `useMediaPipePose` / `startGameLoop` / `sfx`
-3. 需要联机 → 用 `games/kit/multiplayer.ts` 的 `createMpSession`（见路线 A）
+3. 需要联机 → 用 `games/kit/useRoomSession` 房间会话 Hook（见路线 A）
 4. 需要成绩 → 用 `games/kit/scoreReport.ts` 的 `useScoreReport`（默认关，玩家自选）
 5. 在 `backend/gateway/src/catalog.rs` 的 `BUILTIN` 加种子 + 数据库对应行
    （`allow_scores: 1` 表示该作品允许平台托管成绩）
