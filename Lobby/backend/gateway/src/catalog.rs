@@ -85,7 +85,7 @@ const BUILTIN: &[BuiltinGame] = &[
         id: "gomoku", name: "五子棋",
         description: "回合制五子棋 - 人机对战或大厅联机对弈，落子无悔",
         icon: "⚫", players: "1-2", c1: "#d9c89e", c2: "#b89b6c", cats: "[\"回合制\",\"多人\"]",
-        kind: "internal", target: "/games/gomoku", room_join: 1, counts: "[2]",
+        kind: "internal", target: "/games/gomoku", room_join: 1, counts: "[1,2]",
         instructions: "[\"黑方先行，五子连珠即胜\",\"单人模式对战内置 AI\",\"联机模式走大厅房间，2 人到齐自动开局\",\"落子无悔——想清楚再点\"]",
     },
     BuiltinGame {
@@ -108,8 +108,8 @@ pub fn seed(db: &Db) {
     let conn = db.0.lock().unwrap();
     for g in BUILTIN {
         let _ = conn.execute(
-            "INSERT OR IGNORE INTO games (id, name, description, icon, players, color1, color2, cats, kind, path, url, supports_room_join, instructions, status, allow_scores, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 'approved', 1, ?14)",
+            "INSERT OR IGNORE INTO games (id, name, description, icon, players, color1, color2, cats, kind, path, url, supports_room_join, player_counts, instructions, status, allow_scores, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 'approved', 1, ?15)",
             params![
                 g.id,
                 g.name,
@@ -123,6 +123,7 @@ pub fn seed(db: &Db) {
                 if g.kind == "internal" { Some(g.target) } else { None },
                 if g.kind == "external" { Some(g.target) } else { None },
                 g.room_join,
+                g.counts, // 支持人数集合 = 房间容量的真相（漏写这列 → 内置游戏联机容量退化成 1 人）
                 g.instructions,
                 now_secs() as i64
             ],
@@ -289,6 +290,36 @@ pub struct SubmitPayload {
 
 fn default_players() -> String {
     "1".to_string()
+}
+
+/// 从人数展示文本推导人数集合："1-2" → [1,2]；"1-4" → [1,2,3,4]；"1/2/3" → [1,2,3]；"2人" → [2]
+///
+/// 兜底用：作者只填了人数文本、没选「支持人数」气泡时，不能让作品退化成 1 人
+/// （房间容量取自人数集合，退化成 1 = 房间立刻满员，谁也加不进来）。
+fn derive_counts_from_players(text: &str) -> Vec<i64> {
+    let t = text.trim().trim_end_matches('人').trim();
+    let mut out: Vec<i64> = Vec::new();
+    for group in t.split('/') {
+        let bounds: Vec<i64> = group
+            .split(|c| c == '-' || c == '~' || c == '～')
+            .filter_map(|p| p.trim().parse::<i64>().ok())
+            .collect();
+        match bounds.len() {
+            0 => {}
+            1 => out.push(bounds[0]),
+            _ => {
+                let lo = bounds[0];
+                let hi = bounds[bounds.len() - 1];
+                for n in lo..=hi {
+                    out.push(n);
+                }
+            }
+        }
+    }
+    out.retain(|c| *c >= 1 && *c <= 8);
+    out.sort_unstable();
+    out.dedup();
+    out
 }
 
 /// 作者对自己作品的操作请求
@@ -581,14 +612,19 @@ pub async fn submit_handler(
     counts.sort_unstable();
     counts.dedup();
     if counts.is_empty() {
+        // 兜底：作者只填了人数文本（"1-2"）没选气泡 → 从文本推导，别让作品退化成 1 人
+        counts = derive_counts_from_players(&payload.players);
+    }
+    if counts.is_empty() {
         counts = vec![1];
     }
     let counts_json = serde_json::to_string(&counts).unwrap_or_else(|_| "[1]".into());
     let supports_room_join = counts.iter().any(|c| *c >= 2);
+    // 展示文本不带「人」后缀——前端自己拼（否则会出现「1-2人人」）
     let players_display = if counts.len() == 1 {
-        format!("{}人", counts[0])
+        format!("{}", counts[0])
     } else if *counts.last().unwrap() - counts[0] == (counts.len() - 1) as i64 {
-        format!("{}-{}人", counts[0], counts.last().unwrap())
+        format!("{}-{}", counts[0], counts.last().unwrap())
     } else {
         counts.iter().map(|c| c.to_string()).collect::<Vec<_>>().join("/")
     };

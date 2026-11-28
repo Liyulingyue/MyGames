@@ -302,6 +302,10 @@ dev server 热更新在经历**目录级重构**（搬文件/删目录）后，�
 - 设置积木、镜头控制等游戏 UI 归 `pages/games/settings-ui.tsx`——不进平台组件库
 - **RoomLobbyPanel 是平台组件**（房间是平台的域），渲染在游戏页上——同一条房间 WS 会话
   必须从大厅阶段活到对局结束，独立页面会在开局瞬间掐断房主连接
+- **房间的创建权只在平台域**（大厅 `/lobby`）：建房 / 快速匹配 / 加入都从大厅发起。
+  游戏页只在 URL 带 `?create=1`（建房）/ `?match=1`（匹配）/ `?room=`（加入）时**被动进入**，
+  联机入口用 SDK 的 `lobbyUrl()` 跳大厅（地址由 SDK 统一提供，游戏不写死路径/IP）。
+  游戏侧 `useRoomSession().enterRoom()` 的调用点只允许出现在 URL 驱动的 effect 里
 - GameDock 是平台在对局内的**承载位**：菜单本体（导航/账号）是平台的；
   `settings?: ReactNode` 插槽只渲染游戏注入的内容，平台不感知设置语义
 - 游戏侧运行时未来正式化为 game-kit 包时，`games/kit/` 整目录即第一批住户

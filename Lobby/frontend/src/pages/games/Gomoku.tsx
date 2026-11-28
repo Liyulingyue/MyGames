@@ -7,6 +7,8 @@
  *
  * 房间域（三路进房/房间大厅/准备/可见性/退出/对方认输）全部交给
  * games/kit/useRoomSession 共享 Hook，与 PoseSnake 3D 零复制共用；
+ * 房间的创建/匹配只在平台域（大厅）发生——游戏页用 SDK 的 lobbyUrl() 跳大厅，
+ * 只在 URL 带 create/match/room 时被动进入。
  * 游戏只实现"对局域"：
  *   onBegin(isHost)  开局重置棋局（房主执黑）；
  *   onGameInput      收 {t:'gomoku-move'|'gomoku-rematch'}；
@@ -14,7 +16,9 @@
  * 胜负结算接成绩四闸门（胜=1 分上报）。
  */
 import { useEffect, useRef, useState, useCallback } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { GameStartPanel, useRoomSession, sfx, useScoreReport } from '../../games/kit'
+import { lobbyUrl } from '../../../packages/game-sdk/src/index'
 import { Header, GameDock, RoomLobbyPanel } from '../../components'
 import { SettingsRow, SettingsToggle } from './settings-ui'
 
@@ -138,6 +142,7 @@ function aiPick(board: ArrayLike<number>, ai: number, human: number): { x: numbe
 // ---------- 组件 ----------
 
 export default function Gomoku() {
+  const navigate = useNavigate()
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const boardRef = useRef<Cell[]>(new Array(N * N).fill(0) as Cell[])
   const turnRef = useRef<1 | 2>(1)
@@ -155,9 +160,6 @@ export default function Gomoku() {
   const lastHoverRef = useRef('')
   const aiTimerRef = useRef<number | null>(null)
 
-  const [gameMode, setGameMode] = useState<'ai' | 'mp'>('ai')
-  const gameModeRef = useRef(gameMode)
-  gameModeRef.current = gameMode
   const [gameStarted, setGameStarted] = useState(false)
   const gameStartedRef = useRef(false)
   const [gameOver, setGameOver] = useState(false)
@@ -173,6 +175,11 @@ export default function Gomoku() {
   // 全部交给 useRoomSession（与 PoseSnake 3D 零复制）；游戏只处理对局域。
   const room = useRoomSession({ gameId: 'gomoku', maxPlayers: 2 })
   const { onBegin, onGameInput, onResign } = room
+
+  /** 是否联机：房间里就是联机（房间会话由平台通过 URL 发起，不是玩家在游戏里选的模式） */
+  const isMp = room.phase !== 'none'
+  const isMpRef = useRef(isMp)
+  isMpRef.current = isMp
 
   // 成绩上报（四道闸门：胜=1 分）
   const { enabled: scoreEnabled, toggle: toggleScore, reportBest: reportScoreBest } =
@@ -291,11 +298,11 @@ export default function Gomoku() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
     if (params.get('room')) {
-      setGameMode('mp')
-      room.start({ roomId: params.get('room') })
+      room.enterRoom({ roomId: params.get('room') })
     } else if (params.get('create') === '1') {
-      setGameMode('mp')
-      room.start({ create: true })
+      room.enterRoom({ create: true })
+    } else if (params.get('match') === '1') {
+      room.enterRoom() // 快速匹配：复用同游戏公开房，没有就自动建房
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -339,17 +346,17 @@ export default function Gomoku() {
     if (!gameStartedRef.current || gameOverRef.current) return
     sfx.crash()
     clearAi()
-    if (gameMode === 'mp') {
+    if (isMp) {
       room.sendAction({ t: 'resign' })
       endGame((3 - myColorRef.current) as 1 | 2)
     } else {
       endGame(2)
     }
-  }, [gameMode, room, endGame, clearAi])
+  }, [isMp, room, endGame, clearAi])
 
   // 悔棋（仅人机）：撤掉 AI 应手与自己的上一手，回到自己回合
   const undo = useCallback(() => {
-    if (gameMode !== 'ai' || !gameStartedRef.current || gameOverRef.current) return
+    if (isMp || !gameStartedRef.current || gameOverRef.current) return
     clearAi()
     const pop = () => {
       const m = movesRef.current.pop()
@@ -362,14 +369,14 @@ export default function Gomoku() {
     setTurn(1)
     setMoves(movesRef.current.length)
     versionRef.current++
-  }, [gameMode, clearAi])
+  }, [isMp, clearAi])
 
   // 玩家落子（棋盘点击）
   const onCanvasClick = useCallback(
     (e: React.MouseEvent<HTMLCanvasElement>) => {
       if (!gameStarted || gameOver) return
-      if (gameMode === 'mp' && turn !== myColor) return
-      if (gameMode === 'ai' && turn !== 1) return
+      if (isMp && turn !== myColor) return
+      if (!isMp && turn !== 1) return
       const canvas = canvasRef.current
       if (!canvas) return
       const rect = canvas.getBoundingClientRect()
@@ -380,15 +387,15 @@ export default function Gomoku() {
       const y = Math.round((py - MARGIN) / CELL)
       if (x < 0 || y < 0 || x >= N || y >= N) return
       if (Math.hypot(px - (MARGIN + x * CELL), py - (MARGIN + y * CELL)) > CELL * 0.45) return
-      const me: 1 | 2 = gameMode === 'mp' ? (myColor as 1 | 2) : 1
+      const me: 1 | 2 = isMp ? (myColor as 1 | 2) : 1
       if (turnRef.current !== me) return
       if (!applyMove(x, y, me)) return
       // 联机：把这一步告诉对方
-      if (gameMode === 'mp') room.sendAction({ t: 'gomoku-move', x, y })
+      if (isMp) room.sendAction({ t: 'gomoku-move', x, y })
       // 人机：AI 思考后落子
       else scheduleAi()
     },
-    [gameStarted, gameOver, gameMode, turn, myColor, applyMove, room, scheduleAi]
+    [gameStarted, gameOver, isMp, turn, myColor, applyMove, room, scheduleAi]
   )
 
   const onCanvasMove = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -408,7 +415,7 @@ export default function Gomoku() {
   }, [])
 
   const rematch = useCallback(() => {
-    if (gameMode === 'ai') {
+    if (!isMp) {
       startSolo()
       return
     }
@@ -417,7 +424,7 @@ export default function Gomoku() {
     if (movesRef.current.length > 0 || winRef.current !== 0) {
       resetBoard(myColorRef.current === 1)
     }
-  }, [gameMode, startSolo, room, resetBoard])
+  }, [isMp, startSolo, room, resetBoard])
 
   // —— 渲染循环：每帧重画棋盘（悬停虚子 / 落子 / 胜利线）——
   useEffect(() => {
@@ -475,7 +482,7 @@ export default function Gomoku() {
 
       // 悬停虚子（仅轮到我且可落：AI 回合/对方回合不显示，终局后也不显示）
       const myTurn =
-        gameModeRef.current === 'mp'
+        isMpRef.current
           ? turnRef.current === myColorRef.current
           : turnRef.current === 1
       const canHover =
@@ -538,7 +545,7 @@ export default function Gomoku() {
 
   // —— 渲染辅助 ——
   const turnLabel =
-    gameMode === 'ai'
+    !isMp
       ? turn === 1
         ? '轮到你（黑）'
         : aiThinking
@@ -550,7 +557,7 @@ export default function Gomoku() {
   const winnerLabel =
     winner === 0
       ? ''
-      : gameMode === 'ai'
+      : !isMp
         ? winner === 1
           ? '⚫ 黑方胜（你）'
           : '⚪ 白方胜（AI）'
@@ -591,7 +598,7 @@ export default function Gomoku() {
         <div className="w-full flex items-center justify-center gap-2 pt-4 z-20 flex-wrap px-4">
           {gameStarted && !gameOver && <span className="tag">{turnLabel}</span>}
           {gameStarted && !gameOver && <span className="tag">🗂 步数 {moves}</span>}
-          {gameStarted && !gameOver && gameMode === 'ai' && (
+          {gameStarted && !gameOver && !isMp && (
             <button
               onClick={undo}
               disabled={moves === 0}
@@ -665,13 +672,13 @@ export default function Gomoku() {
                 <span className="text-[var(--bad)] font-extrabold text-lg block mb-1">五子连珠！</span>
               )}
               <span className="text-xs text-gray-400 font-bold block mb-5">
-                共 {moves} 手 · {gameMode === 'mp' ? `房间 ${room.roomId?.slice(0, 6)}` : '人机对战'}
+                共 {moves} 手 · {isMp ? `房间 ${room.roomId?.slice(0, 6)}` : '人机对战'}
               </span>
               <div className="flex gap-3 justify-center">
                 <button onClick={rematch} className="btn-primary px-6 py-2.5 rounded-xl text-sm">
                   再来一局
                 </button>
-                {gameMode === 'mp' && (
+                {isMp && (
                   <button onClick={exitMp} className="btn-secondary px-6 py-2.5 rounded-xl text-sm">
                     退出房间
                   </button>
@@ -689,20 +696,23 @@ export default function Gomoku() {
             rules={[
               '黑方先行，轮流落子',
               '横、竖、斜任意方向连成五子即胜',
-              '联机模式走大厅房间：创建/加入 → 房间大厅准备 → 房主开局',
+              '联机对战：点「去大厅组队」在大厅建房或匹配，双方准备后房主开局',
               '状态栏可认输；人机模式支持悔棋',
             ]}
-            modes={[
-              { key: 'ai', label: '🤖 人机对战', desc: '你对战内置 AI（执黑先行）', icon: '🤖' },
-              { key: 'mp', label: '🌐 联机对战', desc: '大厅匹配 2 人对弈', icon: '🌐' },
-            ]}
-            mode={gameMode}
-            onModeChange={(m) => setGameMode(m as 'ai' | 'mp')}
-            onStart={() => {
-              if (gameMode === 'mp') room.start()
-              else startSolo()
-            }}
-            startLabel={gameMode === 'mp' ? '创建房间 / 快速匹配' : '开始对局'}
+            modes={[{ key: 'ai', label: '🤖 人机对战', desc: '你对战内置 AI（执黑先行）', icon: '🤖' }]}
+            mode="ai"
+            onModeChange={() => {}}
+            onStart={startSolo}
+            startLabel="开始对局"
+            extra={
+              <button
+                onClick={() => navigate(lobbyUrl({ game: 'gomoku' }))}
+                className="w-full flex items-center justify-between px-4 py-3 rounded-2xl border-2 border-[var(--ink)] bg-white text-gray-700 hover:translate-y-[-1px] transition-all"
+              >
+                <span className="text-sm font-extrabold">🌐 去大厅组队</span>
+                <span className="text-xs font-extrabold text-gray-400">建房 / 匹配 / 邀请好友</span>
+              </button>
+            }
           />
         )}
       </main>

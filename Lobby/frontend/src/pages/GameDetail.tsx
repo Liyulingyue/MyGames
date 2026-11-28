@@ -7,6 +7,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Header, Layout } from '../components'
 import { useGameStore } from '../store/gameStore'
 import { artStyle, launchPathOf, useCatalog, useGame } from '../games/catalog'
+import { lobbyUrl } from '../../packages/game-sdk/src/index'
 
 interface LiveRoom {
   id: string
@@ -215,8 +216,21 @@ export default function GameDetail() {
           <aside className="w-72 flex-shrink-0 glass-card rounded-3xl p-6 lg:sticky lg:top-24">
             <p className="text-xs font-extrabold text-gray-400 tracking-widest mb-3">准备就绪？</p>
             <button onClick={handleStart} className="btn-primary w-full py-4 rounded-2xl text-lg">
-              {game.kind === 'external' ? '🚀 启动游戏' : '▶ 开始游戏'}
+              {game.kind === 'external' ? '🚀 启动游戏' : '▶ 单人开始'}
             </button>
+            {game.supportsRoomJoin && (
+              <>
+                <button
+                  onClick={() => navigate(lobbyUrl({ game: game.id }))}
+                  className="btn-secondary w-full mt-3 py-3.5 rounded-2xl text-sm font-extrabold"
+                >
+                  🌐 去大厅组队
+                </button>
+                <p className="text-[11px] text-gray-400 mt-2 leading-relaxed font-medium text-center">
+                  建房 / 快速匹配 / 凭房间号加入 —— 都在大厅完成
+                </p>
+              </>
+            )}
             {game.kind === 'external' && (
               <p className="text-xs text-gray-500 mt-3 leading-relaxed font-medium">
                 外接游戏运行在 <span className="font-mono font-bold">{new URL(game.url ?? '').host}</span>。

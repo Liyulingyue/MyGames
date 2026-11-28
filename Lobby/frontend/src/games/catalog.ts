@@ -46,9 +46,11 @@ export function isMulti(game: Pick<CatalogGame, 'playerCounts'>): boolean {
   return (game.playerCounts ?? []).some((c) => c >= 2)
 }
 
-/** 多人房间容量 = 支持人数最大值 */
+/** 多人房间容量 = 支持人数中 ≥2 的最大值（只有 1 人的作品不参与联机） */
 export function maxPlayersOf(game: Pick<CatalogGame, 'playerCounts' | 'players'>): number {
   const counts = game.playerCounts ?? []
+  const mp = counts.filter((c) => c >= 2)
+  if (mp.length) return Math.max(...mp)
   const mx = counts.length ? Math.max(...counts) : 1
   return Math.max(mx, 1)
 }

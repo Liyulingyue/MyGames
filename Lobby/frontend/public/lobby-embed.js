@@ -58,5 +58,24 @@
     reportScore: function (score) {
       post({ type: 'lobby:score', score: Number(score) || 0 })
     },
+    /**
+     * 大厅地址（房间的创建 / 匹配 / 加入都在那里发生）。
+     * 外接游戏用它给「去大厅组队」入口——与内置 SDK 的 lobbyUrl() 同语义，
+     * 游戏侧不必写死大厅域名或路径。
+     */
+    lobbyUrl: function (opts) {
+      var o = opts || {}
+      var base = '/lobby'
+      try {
+        var origin = parentWin.location && parentWin.location.origin
+        if (origin) base = origin + '/lobby'
+      } catch (e) {
+        /* 跨源读不到 parent.location 时退回相对路径 */
+      }
+      var q = []
+      if (o.game) q.push('game=' + encodeURIComponent(o.game))
+      if (o.room) q.push('room=' + encodeURIComponent(o.room))
+      return q.length ? base + '?' + q.join('&') : base
+    },
   }
 })()

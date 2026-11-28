@@ -3,7 +3,7 @@
  * 只关心"联机"这一件事：谁在线、哪些房间可加入、怎么开新房间。
  */
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Header, Layout } from '../components'
 import { useGameStore } from '../store/gameStore'
 import { artStyle, launchPathOf, maxPlayersOf, useCatalog } from '../games/catalog'
@@ -30,8 +30,10 @@ function PlayerSlots({ count, max }: { count: number; max: number }) {
 
 export default function LobbyHub() {
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
   const playerName = useGameStore((s) => s.playerName)
   const games = useCatalog((s) => s.games)
+  const catalogLoaded = useCatalog((s) => s.loaded)
   const load = useCatalog((s) => s.load)
   const [rooms, setRooms] = useState<LiveRoom[]>([])
 
@@ -75,9 +77,23 @@ export default function LobbyHub() {
   // 建房选中的游戏（默认第一款）
   const pickedGame = multiplayerGames.find((g) => g.id === pickedGameId) ?? multiplayerGames[0]
 
+  // 从游戏页/简介页跳来时带着「我想玩这个」：自动弹建房窗并预选该游戏
+  const wantedGame = searchParams.get('game')
+  useEffect(() => {
+    if (!wantedGame) return
+    if (!multiplayerGames.some((g) => g.id === wantedGame)) return
+    setPickedGameId(wantedGame)
+    setCreateOpen(true)
+    // 清掉意图参数：刷新页面不该反复弹窗
+    const next = new URLSearchParams(searchParams)
+    next.delete('game')
+    setSearchParams(next, { replace: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantedGame, multiplayerGames.length])
+
   // 凭房间号加入：解析房间（含私密房间）→ 跳到对应游戏的房间大厅
-  const joinByCode = () => {
-    const id = roomCode.trim()
+  const joinByCode = (code?: string) => {
+    const id = (code ?? roomCode).trim()
     if (!id) return
     setRoomJoinErr(null)
     fetch(`/api/rooms/${encodeURIComponent(id)}`)
@@ -93,6 +109,18 @@ export default function LobbyHub() {
       })
       .catch(() => setRoomJoinErr('房间不存在——检查房间号'))
   }
+
+  // 深链 /lobby?room=<房间号>：直接加入该房间（SDK 的 lobbyUrl({room}) 约定）
+  // 等目录加载完再执行——否则查不到 game_type 对应的游戏就直接放弃跳转了
+  const wantedRoom = searchParams.get('room')
+  useEffect(() => {
+    if (!wantedRoom || !catalogLoaded) return
+    const next = new URLSearchParams(searchParams)
+    next.delete('room')
+    setSearchParams(next, { replace: true })
+    joinByCode(wantedRoom)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantedRoom, catalogLoaded])
 
   return (
     <Layout>
@@ -137,7 +165,7 @@ export default function LobbyHub() {
                 className="input-field px-4 py-2.5 rounded-2xl text-sm w-36"
               />
               <button
-                onClick={joinByCode}
+                onClick={() => joinByCode()}
                 disabled={!roomCode.trim()}
                 className="btn-secondary px-4 py-2.5 rounded-2xl text-sm font-extrabold disabled:opacity-40"
               >
@@ -299,20 +327,35 @@ export default function LobbyHub() {
                   </div>
                 )}
 
-                <button
-                  onClick={() => {
-                    if (!pickedGame) return
-                    setCreateOpen(false)
-                    navigate(
-                      `${launchPathOf(pickedGame, playerName)}&create=1&mp=1&max=${maxPlayersOf(pickedGame)}`
-                    )
-                  }}
-                  className="btn-primary w-full mt-4 py-3 rounded-2xl text-sm font-extrabold"
-                >
-                  创建房间 →
-                </button>
+                <div className="flex gap-3 mt-4">
+                  <button
+                    onClick={() => {
+                      if (!pickedGame) return
+                      setCreateOpen(false)
+                      navigate(
+                        `${launchPathOf(pickedGame, playerName)}&create=1&max=${maxPlayersOf(pickedGame)}`
+                      )
+                    }}
+                    className="btn-primary flex-1 py-3 rounded-2xl text-sm font-extrabold"
+                  >
+                    创建房间 →
+                  </button>
+                  <button
+                    onClick={() => {
+                      if (!pickedGame) return
+                      setCreateOpen(false)
+                      // 快速匹配：进匹配池——有同游戏的公开房间就复用，没有就自动建房
+                      navigate(
+                        `${launchPathOf(pickedGame, playerName)}&match=1&max=${maxPlayersOf(pickedGame)}`
+                      )
+                    }}
+                    className="btn-secondary flex-1 py-3 rounded-2xl text-sm font-extrabold"
+                  >
+                    ⚡ 快速匹配
+                  </button>
+                </div>
                 <p className="text-[11px] text-gray-400 mt-3 text-center font-bold">
-                  创建后进入房间大厅，等好友加入 → 双方准备 → 房主开局
+                  创建房间 → 房间上墙等人加入；快速匹配 → 有人就直接同场，没人则自动开房
                 </p>
               </>
             )}

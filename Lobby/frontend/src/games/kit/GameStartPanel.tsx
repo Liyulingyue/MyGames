@@ -67,7 +67,7 @@ export default function GameStartPanel({
 
         {/* 模式卡片 */}
         <p className="text-xs font-extrabold text-gray-400 tracking-widest mb-2">操作方式</p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-5">
+        <div className={`grid grid-cols-1 gap-3 mb-5 ${modes.length > 1 ? 'sm:grid-cols-2' : ''}`}>
           {modes.map((m) => {
             const selected = mode === m.key
             return (

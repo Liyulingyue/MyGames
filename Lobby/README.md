@@ -277,12 +277,23 @@ client.sendState({ tick: 42, ball: {...} })       // 快照广播（权威主机
 
 ```ts
 const room = useRoomSession({ gameId: 'your-game', maxPlayers: 2 })
-room.start({ create?: true, roomId? })          // 进房（?create=1 / ?room= 自动触发）
+room.enterRoom({ create?: true, roomId? })      // 进房（由平台经 URL 发起，游戏不主动建房间）
 room.onBegin((isHost) => { ... })               // 开局：重置局面，isHost 定先手
 room.onGameInput((from, payload) => { ... })    // 对局消息（ready/resign 已被 Hook 消化）
 room.sendAction({ t: 'move', x, y })            // 输入上行 → 对端 peer_action
 room.sendState(snapshot)                        // 主机快照 → 对端 game_state（带 phase='playing' 可晚加入）
 ```
+
+**联机入口在游戏里怎么写**：游戏**不主动建房间**——房间的创建/匹配/加入只发生在平台域
+（大厅 `/lobby`）。游戏页的「去大厅组队」按钮跳大厅，地址由 SDK 统一提供（不写死路径/IP）：
+
+```ts
+import { lobbyUrl } from '@lobby/game-sdk'
+navigate(lobbyUrl({ game: 'your-game' }))   // → /lobby?game=your-game（大厅预选并弹建房窗）
+```
+
+平台侧三种发起方式（都在大厅）：**创建房间** `?create=1` / **快速匹配** `?match=1`
+（复用同游戏公开房，没有就自动建房）/ **加入** `?room=<房间号>`。
 
 游戏内参考实现：**五子棋**（回合制，权威=双方，每步棋即一条消息）与 **PoseSnake 3D**
 （主机权威、快照 15Hz、minPlayers=1 允许单人在房间开局、后到者凭快照晚加入）——

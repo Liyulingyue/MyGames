@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Camera, GameStartPanel, useRoomSession, startGameLoop, sfx, useScoreReport } from '../../games/kit'
+import { lobbyUrl } from '../../../packages/game-sdk/src/index'
 import { Header, GameDock, RoomLobbyPanel } from '../../components'
 import { SettingsRow, SettingsSlider, SettingsSeg, SettingsToggle } from './settings-ui'
 
@@ -45,6 +47,7 @@ interface FoodSlot {
 }
 
 export default function PoseSnake3D() {
+  const navigate = useNavigate()
   const mapRef = useRef<HTMLCanvasElement>(null)
 
   const [score, setScore] = useState(0)
@@ -81,7 +84,6 @@ export default function PoseSnake3D() {
 
   // —— 联机（主机权威：主机模拟全场，快照 15Hz 下行；对端输入上行）——
   // 房间域（进房/大厅/准备/可见性/退出）交给 useRoomSession 共享 Hook；游戏只管对局域。
-  const [mpEnabled, setMpEnabled] = useState(false)
   const room = useRoomSession({ gameId: 'pose-snake-2', maxPlayers: 4, minPlayers: 1 })
   const { onBegin, onGameInput, sendAction, sendState } = room
   const isHostRef = useRef(false)
@@ -423,7 +425,6 @@ export default function PoseSnake3D() {
   const leaveRoom = useCallback(() => {
     room.leave()
     remoteSnakesRef.current.clear()
-    setMpEnabled(false)
   }, [room])
 
   // 卸载时断开房间会话
@@ -438,11 +439,11 @@ export default function PoseSnake3D() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
     if (params.get('room')) {
-      setMpEnabled(true)
-      room.start({ roomId: params.get('room') })
+      room.enterRoom({ roomId: params.get('room') })
     } else if (params.get('create') === '1') {
-      setMpEnabled(true)
-      room.start({ create: true })
+      room.enterRoom({ create: true })
+    } else if (params.get('match') === '1') {
+      room.enterRoom() // 快速匹配：复用同游戏公开房，没有就自动建房
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -1006,7 +1007,7 @@ export default function PoseSnake3D() {
               '双手举起当方向盘：倾斜手臂即转向',
               '← → / A D 转向，↑ / ↓ 调整镜头俯角（晕 3D 可调高）',
               '吃发光果实变长，右下角小地图帮你找方向',
-              '单人：撞墙结束；联机：撞墙原地重生，多条蛇同场抢果实',
+              '单人：撞墙结束；联机（大厅组队）：撞墙原地重生，多条蛇同场抢果实',
             ]}
             modes={[
               { key: 'pose', label: '📷 体感', desc: '摄像头捕捉双手角度', icon: '📷' },
@@ -1022,36 +1023,15 @@ export default function PoseSnake3D() {
                 { key: 'standard', label: '⚡ 标准', desc: '蛇速更快，自撞即结束' },
               ],
             }}
-            onStart={() => {
-              if (mpEnabled) {
-                // 联机：进入房间大厅（准备 → 房主开局），不直接开局
-                room.start()
-              } else {
-                startGame()
-              }
-            }}
-            startLabel={mpEnabled ? '创建房间 / 快速匹配' : '开始游戏'}
+            onStart={startGame}
+            startLabel="开始游戏"
             extra={
               <button
-                onClick={() => setMpEnabled((v) => !v)}
-                className={`w-full flex items-center justify-between px-4 py-3 rounded-2xl border-2 border-[var(--ink)] transition-all ${
-                  mpEnabled
-                    ? 'bg-[var(--ink)] text-white shadow-[3px_3px_0_var(--ink)]'
-                    : 'bg-white text-gray-700 hover:translate-y-[-1px]'
-                }`}
+                onClick={() => navigate(lobbyUrl({ game: 'pose-snake-2' }))}
+                className="w-full flex items-center justify-between px-4 py-3 rounded-2xl border-2 border-[var(--ink)] bg-white text-gray-700 hover:translate-y-[-1px] transition-all"
               >
-                <span className="text-sm font-extrabold">🌐 联机对战（大厅房间）</span>
-                <span className="text-xs font-extrabold">
-                  {room.error
-                    ? '连接失败'
-                    : room.roomId
-                      ? `已连 ${room.count} 人`
-                      : room.phase === 'lobby'
-                        ? '连接中…'
-                        : mpEnabled
-                          ? '已开启'
-                          : '关闭'}
-                </span>
+                <span className="text-sm font-extrabold">🌐 去大厅组队</span>
+                <span className="text-xs font-extrabold text-gray-400">建房 / 匹配 / 邀请好友</span>
               </button>
             }
           />

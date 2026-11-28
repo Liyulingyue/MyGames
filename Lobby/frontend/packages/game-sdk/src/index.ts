@@ -73,6 +73,46 @@ export function defaultWsUrl(): string {
   return `${proto}://${location.host}/ws`
 }
 
+/**
+ * 大厅地址（房间的创建 / 匹配 / 加入都在这里发生）。
+ *
+ * 为什么由 SDK 提供：游戏页不该知道大厅部署在哪、也不该写死路径或 IP——
+ * 大厅地址是"接入大厅"这件事的一部分，和 WS 地址同源配置。
+ * 默认同源（前端与大厅同域部署）；前后端分离部署时用 setLobbyBaseUrl 覆盖。
+ */
+let lobbyBaseUrl: string | null = null
+
+/** 覆盖大厅地址（分离部署 / 外部站点接入）。传 null 恢复默认同源。 */
+export function setLobbyBaseUrl(url: string | null): void {
+  lobbyBaseUrl = url ? url.replace(/\/+$/, '') : null
+}
+
+/** 当前大厅地址（绝对）：默认同源 origin + /lobby */
+export function lobbyBase(): string {
+  if (lobbyBaseUrl) return lobbyBaseUrl
+  if (typeof location === 'undefined') return '/lobby'
+  return `${location.origin}/lobby`
+}
+
+/**
+ * 拼大厅链接——游戏内「去大厅组队」入口的标准做法。
+ *
+ * 返回**站内相对路径**（默认同源时，如 `/lobby?game=gomoku`），
+ * 可直接交给 SPA 路由的 navigate；配置了 setLobbyBaseUrl 时返回该 base 的绝对地址，
+ * 供跨站场景用 window.location 跳转。
+ *
+ * @param game  想玩的作品 id（大厅据此预选并弹建房窗）
+ * @param room  直接加入的房间号（可选）
+ */
+export function lobbyUrl(params: { game?: string; room?: string } = {}): string {
+  const base = lobbyBaseUrl ? lobbyBaseUrl : '/lobby'
+  const q = new URLSearchParams()
+  if (params.game) q.set('game', params.game)
+  if (params.room) q.set('room', params.room)
+  const qs = q.toString()
+  return qs ? `${base}?${qs}` : base
+}
+
 /** 游客临时名：玩家-xxxx（每次调用随机；调用方负责缓存以保持会话内稳定） */
 export function makeGuestName(): string {
   return '玩家-' + Math.random().toString(16).slice(2, 6)

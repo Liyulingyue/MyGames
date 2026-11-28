@@ -135,7 +135,14 @@ export function useRoomSession({ gameId, maxPlayers = 2, minPlayers = 2 }: UseRo
   }, [])
 
   // —— 会话启动：三路进房 ——
-  const start = useCallback(
+  /**
+   * 进入房间（被动）：只应由**平台通过 URL 发起**时调用。
+   *
+   * 边界：房间的创建 / 匹配 / 加入只发生在平台域（大厅 /lobby）。
+   * 游戏页不主动建房——它只在 URL 带 create/match/room 时被动进入；
+   * 联机入口用 SDK 的 lobbyUrl() 跳大厅。
+   */
+  const enterRoom = useCallback(
     (opts: StartRoomOptions = {}) => {
       if (startedRef.current) return
       startedRef.current = true
@@ -328,7 +335,7 @@ export function useRoomSession({ gameId, maxPlayers = 2, minPlayers = 2 }: UseRo
     myReady,
     error,
     // 房间域操作
-    start,
+    enterRoom,
     leave,
     toggleReady,
     hostStart,
