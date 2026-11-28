@@ -5,15 +5,16 @@
  * 联机时每步棋就是一条消息（{x, y}），双方各自维护同一份确定性棋盘，
  * 没有时序问题，出错可完整回放。联机调试比即时制简单一个数量级。
  *
- * 模式：
- *   🤖 人机对战 —— 黑方（你）先手，启发式 AI 执白
- *   🌐 联机对战 —— 大厅匹配 2 人，房主执黑先行；复用 kit/multiplayer.ts
- *
- * 治理：胜负结算暂不接成绩榜（胜负 ≠ 数值分，成绩系统语义待扩展）。
+ * 联机共享策略与 PoseSnake 3D 完全一致（games/kit/multiplayer.ts 会话层）：
+ *   ?create=1 显式建房 / ?room= 直连 / 匹配三路进房；
+ *   房间大厅（RoomLobbyPanel 平台组件）：准备 → 房主开局；
+ *   可见性房主可控（私密凭房间号加入）；
+ *   胜负结算接成绩四闸门（胜=1 分上报）。
  */
 import { useEffect, useRef, useState, useCallback } from 'react'
-import { GameStartPanel, createMpSession, sfx, type MpSession } from '../../games/kit'
-import { GameDock } from '../../components'
+import { GameStartPanel, createMpSession, sfx, useScoreReport, type MpSession } from '../../games/kit'
+import { Header, GameDock, RoomLobbyPanel } from '../../components'
+import { SettingsRow, SettingsToggle } from './settings-ui'
 
 const N = 15
 const CELL = 36
@@ -129,14 +130,29 @@ export default function Gomoku() {
   const [aiThinking, setAiThinking] = useState(false)
   const [moves, setMoves] = useState(0)
 
-  // —— 联机 ——
-  const [mpStatus, setMpStatus] = useState<'idle' | 'connecting' | 'matched' | 'error'>('idle')
+  // —— 联机（与 PoseSnake 3D 共享同一套策略：mpPhase / 房间大厅 / 可见性 / 成绩闸门）——
+  const [mpPhase, setMpPhase] = useState<'none' | 'lobby' | 'playing'>('none')
   const [mpRoom, setMpRoom] = useState<string | null>(null)
   const [mpCount, setMpCount] = useState(0)
   const [iAmHost, setIAmHost] = useState(false)
-  const [mpWaiting, setMpWaiting] = useState(false)
+  const [lobbyPlayers, setLobbyPlayers] = useState<Array<{ id: string; name: string; ready: boolean }>>([])
+  const [myReady, setMyReady] = useState(false)
+  const [mpPublic, setMpPublic] = useState(true)
+  // 房主切换房间可见性（私密 = 不上房间列表，凭房间号加入）
+  const togglePublic = useCallback(() => {
+    const next = !mpPublic
+    setMpPublic(next)
+    mpRef.current?.setPublic(next)
+  }, [mpPublic])
   const [opponentLeft, setOpponentLeft] = useState(false)
+  const readySetRef = useRef<Set<string>>(new Set())
+  const broadcastLobbyRef = useRef<(() => void) | null>(null)
+  const beginMatchRef = useRef<(() => void) | null>(null)
   const mpRef = useRef<MpSession | null>(null)
+
+  // 成绩上报（四道闸门：胜=1 分）
+  const { enabled: scoreEnabled, toggle: toggleScore, reportBest: reportScoreBest } =
+    useScoreReport('gomoku')
 
   // 所有 hook 声明完毕后才有条件渲染（Hooks 规则，见 ARCHITECTURE「前端陷阱」）
 
@@ -156,6 +172,8 @@ export default function Gomoku() {
         setWinner(color)
         setGameOver(true)
         sfx.score()
+        // 成绩闸门（胜=1 分；开关关时内部跳过）
+        if (color === myColorRef.current) void reportScoreBest(1)
       } else {
         turnRef.current = (3 - color) as 1 | 2
         setTurn(turnRef.current)
@@ -165,63 +183,51 @@ export default function Gomoku() {
     [sfxStone]
   )
 
-  // —— 联机会话 ——
+  // —— 联机会话（与 PoseSnake 2 同构）——
   const startMp = useCallback(() => {
     if (mpRef.current) return
-    setMpStatus('connecting')
     const params = new URLSearchParams(window.location.search)
     const playerName = params.get('player') || '玩家-' + Math.random().toString(16).slice(2, 6)
     const mp = createMpSession({
       gameId: 'gomoku',
       playerName,
       roomId: params.get('room'),
-      maxPlayers: 2,
+      createRoom: params.get('create') === '1',
+      maxPlayers: Number(params.get('max')) || 2,
     })
     mpRef.current = mp
 
     mp.onMatched((roomId) => {
       setMpRoom(roomId)
-      setMpStatus('matched')
+        setMpPhase('lobby')
     })
     mp.onPeers((players, host) => {
       setIAmHost(host)
       setMpCount(players.length)
-      // 2 人到齐 → 自动开局（房主执黑先行）
-      if (players.length >= 2 && !gameStartedRef.current) {
-        boardRef.current = new Array(N * N).fill(0) as Cell[]
-        movesRef.current = []
-        winRef.current = 0
-        rematchRef.current = false
-        myColorRef.current = host ? 1 : 2
-        setMyColor(myColorRef.current)
-        turnRef.current = 1
-        setTurn(1)
-        setWinner(0)
-        setGameOver(false)
-        setOpponentLeft(false)
-        gameStartedRef.current = true
-        setGameStarted(true)
-      }
+      // 房间大厅：修剪准备名单，本地刷新；主机向全员广播
+      const alive = new Set(players.map((p) => p.id))
+      readySetRef.current = new Set([...readySetRef.current].filter((id) => alive.has(id)))
+      setLobbyPlayers(players.map((p) => ({ id: p.id, name: p.name, ready: readySetRef.current.has(p.id) })))
+      if (host) broadcastLobbyRef.current?.()
     })
     mp.onInput((from, payload) => {
-      void from
-      if (payload?.t === 'gomoku-move' && !gameOverRef.current) {
-        const x = Math.max(0, Math.min(N - 1, Number(payload.x) | 0))
-        const y = Math.max(0, Math.min(N - 1, Number(payload.y) | 0))
-        const opp: 1 | 2 = myColorRef.current === 1 ? 2 : 1
-        if (turnRef.current === opp) applyMove(x, y, opp)
+      if (payload?.t === 'ready') {
+        // 房主聚合准备状态（client → host 单播，host 广播聚合结果）
+        if (payload.v) readySetRef.current.add(from)
+        else readySetRef.current.delete(from)
+        broadcastLobbyRef.current?.()
         return
       }
-      // 对方认输 → 我方胜
       if (payload?.t === 'gomoku-resign' && !gameOverRef.current) {
+        // 对方认输 → 我方胜
         winRef.current = myColorRef.current
         setWinner(myColorRef.current)
         setGameOver(true)
         sfx.score()
         return
       }
-      // 对方请求再局：双方幂等重置（棋盘非空时才执行一次）
       if (payload?.t === 'gomoku-rematch' && (movesRef.current.length > 0 || winRef.current !== 0)) {
+        // 对方请求再局：双方幂等重置
         boardRef.current = new Array(N * N).fill(0) as Cell[]
         movesRef.current = []
         winRef.current = 0
@@ -230,12 +236,38 @@ export default function Gomoku() {
         setGameOver(false)
         setTurn(1)
         setMoves(0)
+        return
+      }
+      if (payload?.t === 'gomoku-move' && !gameOverRef.current) {
+        const x = Math.max(0, Math.min(N - 1, Number(payload.x) | 0))
+        const y = Math.max(0, Math.min(N - 1, Number(payload.y) | 0))
+        const opp: 1 | 2 = myColorRef.current === 1 ? 2 : 1
+        if (turnRef.current === opp) applyMove(x, y, opp)
       }
     })
-    mp.onStatus((connected) => {
-      if (!connected) setMpStatus((s) => (s === 'matched' ? 'error' : s))
+    mp.onSnapshot((snap) => {
+      // 房间大厅状态（非主机）：玩家准备列表
+      if (snap?.t === 'lobby') {
+        setLobbyPlayers(snap.players ?? [])
+        return
+      }
+      // 房主下令开局：全员同步进入对局
+      if (snap?.t === 'start') {
+        beginMatchRef.current?.()
+      }
     })
   }, [applyMove])
+
+  // ?create=1（大厅建房）/ ?room=（房间列表或房间号加入）：自动开联机并直落房间大厅
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('room') || params.get('create') === '1') {
+      setGameMode('mp')
+      startMp()
+      setMpPhase('lobby')
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   // 卸载时断开联机
   useEffect(() => {
@@ -245,6 +277,64 @@ export default function Gomoku() {
       if (aiTimerRef.current) window.clearTimeout(aiTimerRef.current)
     }
   }, [])
+
+  // —— 房间大厅：准备 / 房主开局 ——
+  const broadcastLobby = useCallback(() => {
+    const players = mpRef.current?.players() ?? []
+    const list = players.map((p) => ({ id: p.id, name: p.name, ready: readySetRef.current.has(p.id) }))
+    setLobbyPlayers(list)
+    mpRef.current?.sendSnapshot({ t: 'lobby', players: list })
+  }, [])
+  broadcastLobbyRef.current = broadcastLobby
+
+  const beginMatch = useCallback(() => {
+    setMpPhase('playing')
+    setMyReady(false)
+    readySetRef.current.clear()
+    setLobbyPlayers([])
+    boardRef.current = new Array(N * N).fill(0) as Cell[]
+    movesRef.current = []
+    winRef.current = 0
+    rematchRef.current = false
+    myColorRef.current = iAmHost ? 1 : 2
+    turnRef.current = 1
+    setWinner(0)
+    setGameOver(false)
+    setOpponentLeft(false)
+    gameStartedRef.current = true
+    setGameStarted(true)
+  }, [iAmHost])
+  beginMatchRef.current = beginMatch
+
+  /** 房主：2 人就绪后可开局 */
+  const hostStart = useCallback(() => {
+    if (!iAmHost) return
+    const allReady = lobbyPlayers.length >= 2 && lobbyPlayers.every((p) => p.ready)
+    if (!allReady) return
+    mpRef.current?.sendSnapshot({ t: 'start' })
+    beginMatchRef.current?.()
+  }, [iAmHost, lobbyPlayers])
+
+  const toggleReady = useCallback(() => {
+    const me = mpRef.current?.myId()
+    if (!me) return
+    const v = !myReady
+    setMyReady(v)
+    if (iAmHost) {
+      if (v) readySetRef.current.add(me)
+      else readySetRef.current.delete(me)
+      broadcastLobby()
+    } else {
+      mpRef.current?.sendInput({ t: 'ready', v })
+    }
+  }, [myReady, iAmHost])
+
+  // 房主在房间大厅阶段每秒广播一次大厅状态（覆盖刚进房漏包的玩家）
+  useEffect(() => {
+    if (mpPhase !== 'lobby' || !iAmHost) return
+    const t = window.setInterval(() => broadcastLobbyRef.current?.(), 1000)
+    return () => window.clearInterval(t)
+  }, [mpPhase, iAmHost])
 
   // —— 游戏流程 ——
   const startSolo = useCallback(() => {
@@ -259,6 +349,7 @@ export default function Gomoku() {
     setWinner(0)
     setGameOver(false)
     setOpponentLeft(false)
+    gameStartedRef.current = true
     setGameStarted(true)
   }, [])
 
@@ -267,8 +358,6 @@ export default function Gomoku() {
     mpRef.current = null
     setMpRoom(null)
     setMpCount(0)
-    setMpStatus('idle')
-    setMpWaiting(false)
     gameStartedRef.current = false
     setGameStarted(false)
   }, [])
@@ -460,9 +549,19 @@ export default function Gomoku() {
 
   // —— 设置面板 ——
   const settingsNode = (
-    <p className="text-[11px] text-gray-500 font-bold px-1">
-      回合制对弈：联机时每步棋就是一条消息，双方棋盘由同一步序列驱动（确定性同步）。
-    </p>
+    <>
+      <SettingsRow label="成绩上报">
+        <SettingsToggle
+          checked={scoreEnabled}
+          onChange={() => toggleScore()}
+          onLabel="开"
+          offLabel="关（不记录）"
+        />
+      </SettingsRow>
+      <p className="text-[11px] text-gray-500 font-bold px-1">
+        回合制对弈：联机时每步棋就是一条消息，双方棋盘由同一步序列驱动（确定性同步）。
+      </p>
+    </>
   )
 
   // —— 渲染辅助 ——
@@ -485,12 +584,34 @@ export default function Gomoku() {
           : '⚪ 白方胜（AI）'
         : `${winner === 1 ? '⚫ 黑方' : '⚪ 白方'}胜 —— ${winner === myColor ? '你赢了！' : '你输了'}`
 
-  const showWaiting = mpStatus !== 'idle' && mpStatus !== 'error' && !gameStarted && !gameOver
-
   return (
     <>
+      {/* 房间大厅阶段：平台域——Header 在场 + 房间大厅面板（还没"进游戏"） */}
+      {mpPhase === 'lobby' && !gameStarted ? (
+        <>
+          <Header title="🌐 房间大厅 · 五子棋" />
+          <div className="fixed inset-0 z-0" style={{ background: 'var(--paper)' }} />
+          <div className="bg-grid fixed inset-0 z-0 pointer-events-none" />
+          <div className="relative z-10">
+            <RoomLobbyPanel
+              roomId={mpRoom}
+              players={lobbyPlayers}
+              isHost={iAmHost}
+              myId={mpRef.current?.myId() ?? null}
+              onToggleReady={toggleReady}
+              onStart={hostStart}
+              onLeave={leaveRoom}
+              subtitle="五子棋"
+              isPublic={mpPublic}
+              onTogglePublic={iAmHost ? togglePublic : null}
+            />
+          </div>
+        </>
+      ) : (
+        <>
       <GameDock title="⚫ 五子棋" settings={settingsNode} />
 
+      {/* 对局舞台 */}
       <main className="relative min-h-screen w-full overflow-y-auto bg-[var(--paper)] flex flex-col items-center">
         {/* 状态条 */}
         <div className="w-full flex items-center justify-center gap-2 pt-4 z-20 flex-wrap px-4">
@@ -522,8 +643,7 @@ export default function Gomoku() {
                 setMpRoom(null)
                 gameStartedRef.current = false
                 setGameStarted(false)
-                setMpStatus('idle')
-              }}
+                          }}
               className="tag cursor-pointer hover:text-[var(--bad)]"
             >
               🚪 退出对战
@@ -542,29 +662,6 @@ export default function Gomoku() {
             className="max-w-full max-h-[calc(100vh-150px)] border-2 border-[var(--ink)] rounded-2xl shadow-[6px_6px_0_var(--ink)]"
           />
         </div>
-
-        {/* 等待对手加入 */}
-        {showWaiting && !gameStarted && (
-          <div
-            className="fixed inset-0 z-20 flex items-center justify-center p-6"
-            style={{ backgroundColor: 'rgba(250, 247, 240, 0.96)' }}
-          >
-            <div className="w-full max-w-sm bg-white rounded-3xl border-2 border-[var(--ink)] shadow-[7px_7px_0_var(--ink)] p-6 text-center modal-in">
-              <h2 className="text-xl font-extrabold mb-2">🌐 等待对手加入</h2>
-              <span className="tag">房间 {mpRoom?.slice(0, 6)} 📋</span>
-              <p className="text-xs text-gray-400 font-bold mt-4 leading-relaxed">
-                房间已出现在大厅列表；也可复制房间号发给好友。
-                2 人到齐后自动开局（房主执黑先行）。
-              </p>
-              <button
-                onClick={leaveRoom}
-                className="w-full mt-5 py-2.5 rounded-2xl text-sm font-extrabold border-2 border-[var(--ink)] bg-white text-gray-600 hover:text-[var(--bad)] hover:bg-[#fee2e2] transition-all"
-              >
-                🚪 退出房间
-              </button>
-            </div>
-          </div>
-        )}
 
         {/* 对方离开 */}
         {opponentLeft && gameStarted && (
@@ -608,8 +705,7 @@ export default function Gomoku() {
                       gameStartedRef.current = false
                       setGameStarted(false)
                       setGameOver(false)
-                      setMpStatus('idle')
-                    }}
+                                      }}
                     className="btn-secondary px-6 py-2.5 rounded-xl text-sm"
                   >
                     退出房间
@@ -621,15 +717,14 @@ export default function Gomoku() {
         )}
 
         {/* 开始面板 */}
-        {!gameStarted && !mpWaiting && (
+        {mpPhase !== 'lobby' && !gameStarted && (
           <GameStartPanel
             icon="⚫"
             title="五子棋"
             rules={[
               '黑方先行，轮流落子',
               '横、竖、斜任意方向连成五子即胜',
-              '落子无悔——想清楚再点',
-              '联机模式走大厅房间：创建/加入 → 2 人到齐自动开局',
+              '联机模式走大厅房间：创建/加入 → 房间大厅准备 → 房主开局',
               '状态栏可认输；人机模式支持悔棋',
             ]}
             modes={[
@@ -641,7 +736,7 @@ export default function Gomoku() {
             onStart={() => {
               if (gameMode === 'mp') {
                 startMp()
-                setMpWaiting(true)
+                setMpPhase('lobby')
               } else {
                 startSolo()
               }
@@ -650,6 +745,8 @@ export default function Gomoku() {
           />
         )}
       </main>
+        </>
+      )}
     </>
   )
 }
