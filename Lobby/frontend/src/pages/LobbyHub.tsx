@@ -7,6 +7,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Header, Layout } from '../components'
 import { useGameStore } from '../store/gameStore'
 import { artStyle, launchPathOf, maxPlayersOf, useCatalog } from '../games/catalog'
+import { takeLobbyNotice } from '../../packages/game-sdk/src/index'
 
 interface LiveRoom {
   id: string
@@ -73,6 +74,13 @@ export default function LobbyHub() {
   const [pickedGameId, setPickedGameId] = useState('')
   const [roomCode, setRoomCode] = useState('')
   const [roomJoinErr, setRoomJoinErr] = useState<string | null>(null)
+  /** 游戏页带来的提示（房间已解散等）——一次性消费 */
+  const [notice, setNotice] = useState<string | null>(null)
+
+  useEffect(() => {
+    const n = takeLobbyNotice()
+    if (n) setNotice(n)
+  }, [])
 
   // 建房选中的游戏（默认第一款）
   const pickedGame = multiplayerGames.find((g) => g.id === pickedGameId) ?? multiplayerGames[0]
@@ -127,6 +135,18 @@ export default function LobbyHub() {
       <Header />
 
       <main className="w-full px-6 lg:px-10 pb-16">
+        {/* 游戏页带来的提示（房间已解散等） */}
+        {notice && (
+          <p className="mt-5 px-4 py-3 rounded-2xl border-2 border-[var(--ink)] bg-[#fee2e2] text-sm font-extrabold text-[var(--bad)] shadow-[3px_3px_0_var(--ink)]">
+            ⚠ {notice}
+            <button
+              onClick={() => setNotice(null)}
+              className="float-right font-extrabold text-gray-400 hover:text-gray-700"
+            >
+              ✕
+            </button>
+          </p>
+        )}
         {/* 标题 + 在线状态 */}
         <div className="pt-8 pb-6 flex items-center justify-between flex-wrap gap-4">
           <div>

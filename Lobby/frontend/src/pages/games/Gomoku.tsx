@@ -18,7 +18,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { GameStartPanel, useRoomSession, sfx, useScoreReport } from '../../games/kit'
-import { lobbyUrl } from '../../../packages/game-sdk/src/index'
+import { lobbyUrl, pushLobbyNotice } from '../../../packages/game-sdk/src/index'
 import { Header, GameDock, RoomLobbyPanel } from '../../components'
 import { SettingsRow, SettingsToggle } from './settings-ui'
 
@@ -307,6 +307,14 @@ export default function Gomoku() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // 进房致命失败（房间不存在/已满）→ 回大厅并说明原因：
+  // 组队域的失败也该回到组队域的起点，而不是掉进"人机对战"的单人页
+  useEffect(() => {
+    if (!room.fatal) return
+    pushLobbyNotice(room.fatal)
+    navigate(lobbyUrl())
+  }, [room.fatal, navigate])
+
   // 卸载时断开房间、清 AI 定时器
   useEffect(() => {
     return () => {
@@ -330,7 +338,11 @@ export default function Gomoku() {
     setGameStarted(true)
   }, [resetBoard])
 
-  /** 退出联机（对局中/终局）：断开房间并回到开始面板 */
+  /**
+   * 退出联机：断开房间并回大厅。
+   * 组队是平台域的事（房间在大厅创建）——退出就回到组队域的起点，
+   * 而不是掉进"人机对战"的单人面板（那会把玩家从组队语境里拽走）。
+   */
   const exitMp = useCallback(() => {
     room.leave()
     gameStartedRef.current = false
@@ -339,7 +351,14 @@ export default function Gomoku() {
     setGameOver(false)
     setOpponentLeft(false)
     clearAi()
-  }, [room, clearAi])
+    navigate(lobbyUrl())
+  }, [room, clearAi, navigate])
+
+  /** 离开房间（大厅阶段）→ 回大厅 */
+  const exitLobby = useCallback(() => {
+    room.leave()
+    navigate(lobbyUrl())
+  }, [room, navigate])
 
   // 认输：单人=AI 胜；联机=通知对方（Hook 消化 {t:'resign'} → 对方判胜）并本地终局
   const resign = useCallback(() => {
@@ -579,7 +598,7 @@ export default function Gomoku() {
               myId={room.myId}
               onToggleReady={room.toggleReady}
               onStart={room.hostStart}
-              onLeave={room.leave}
+              onLeave={exitLobby}
               subtitle="五子棋"
               isPublic={room.isPublic}
               onTogglePublic={room.isHost ? room.togglePublic : null}
@@ -650,14 +669,12 @@ export default function Gomoku() {
               <button
                 onClick={() => {
                   setOpponentLeft(false)
-                  // 剩我一人且不再打：退房（否则公开房间仍会被匹配进来，对方卡在大厅）
-                  room.leave()
-                  gameStartedRef.current = false
-                  setGameStarted(false)
+                  // 剩我一人且不再打：退房回大厅（否则公开房间仍会被匹配进来，对方卡在大厅）
+                  exitMp()
                 }}
                 className="btn-primary px-6 py-2.5 rounded-xl text-sm"
               >
-                回开始面板
+                回大厅
               </button>
             </div>
           </div>

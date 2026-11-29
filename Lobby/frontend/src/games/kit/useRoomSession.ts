@@ -67,6 +67,8 @@ export function useRoomSession({ gameId, maxPlayers = 2, minPlayers = 2 }: UseRo
   const [lobbyPlayers, setLobbyPlayers] = useState<LobbyPlayer[]>([])
   const [myReady, setMyReady] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  /** 进房致命失败（房间不存在/已满）：游戏侧据此回大厅 */
+  const [fatal, setFatal] = useState<string | null>(null)
   const myReadyRef = useRef(false)
   myReadyRef.current = myReady
   /** 主动退出中：抑制 leave 引发的 'closed'/'error' 幽灵提示 */
@@ -132,6 +134,7 @@ export function useRoomSession({ gameId, maxPlayers = 2, minPlayers = 2 }: UseRo
     readySetRef.current = new Set()
     setLobbyPlayers([])
     setError(null)
+    setFatal(null)
   }, [])
 
   // —— 会话启动：三路进房 ——
@@ -231,8 +234,10 @@ export function useRoomSession({ gameId, maxPlayers = 2, minPlayers = 2 }: UseRo
         if (leavingRef.current) return
         const msg = e?.message || '连接出错，请重试'
         if (e?.code === 'room_not_found' || e?.code === 'room_full') {
-          // 进房失败（房间号失效/房间已满）：退回开始面板并告知原因，不闲置在假大厅
+          // 进房失败（房间号失效/房间已满）：退房并标 fatal——
+          // 游戏侧据此回大厅（组队域的失败也该回到组队域的起点，而不是掉进单人页）
           leave()
+          setFatal(msg)
           setError(msg)
           return
         }
@@ -334,6 +339,7 @@ export function useRoomSession({ gameId, maxPlayers = 2, minPlayers = 2 }: UseRo
     lobbyPlayers,
     myReady,
     error,
+    fatal,
     // 房间域操作
     enterRoom,
     leave,

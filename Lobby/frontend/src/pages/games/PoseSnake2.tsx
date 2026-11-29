@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Camera, GameStartPanel, useRoomSession, startGameLoop, sfx, useScoreReport } from '../../games/kit'
-import { lobbyUrl } from '../../../packages/game-sdk/src/index'
+import { lobbyUrl, pushLobbyNotice } from '../../../packages/game-sdk/src/index'
 import { Header, GameDock, RoomLobbyPanel } from '../../components'
 import { SettingsRow, SettingsSlider, SettingsSeg, SettingsToggle } from './settings-ui'
 
@@ -421,11 +421,21 @@ export default function PoseSnake3D() {
     remoteSnakesRef.current = rebuilt
   }, [room.players, room.myId])
 
-  // 退出房间：断开房间会话，回到开始面板（房主离开时房间按花名册自动迁移主机）
+  // 退出房间：断开会话并回大厅（组队是平台域的事，退出即回到组队域的起点）
+  // 房主离开时房间按花名册自动迁移主机
   const leaveRoom = useCallback(() => {
     room.leave()
     remoteSnakesRef.current.clear()
-  }, [room])
+    navigate(lobbyUrl())
+  }, [room, navigate])
+
+  // 进房致命失败（房间不存在/已满）→ 回大厅并说明原因：
+  // 组队域的失败也该回到组队域的起点，而不是掉进"人机对战"的单人页
+  useEffect(() => {
+    if (!room.fatal) return
+    pushLobbyNotice(room.fatal)
+    navigate(lobbyUrl())
+  }, [room.fatal, navigate])
 
   // 卸载时断开房间会话
   useEffect(() => {

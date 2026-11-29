@@ -113,6 +113,29 @@ export function lobbyUrl(params: { game?: string; room?: string } = {}): string 
   return qs ? `${base}?${qs}` : base
 }
 
+/** 大厅提示的传递槽：游戏页 → 大厅（sessionStorage，一次性消费） */
+const NOTICE_KEY = 'mygames_lobby_notice'
+
+/** 留下一条给大厅看的提示（例：房间已解散） */
+export function pushLobbyNotice(message: string): void {
+  try {
+    sessionStorage.setItem(NOTICE_KEY, message)
+  } catch {
+    /* 隐私模式忽略 */
+  }
+}
+
+/** 取出并清除大厅提示（大厅侧调用一次） */
+export function takeLobbyNotice(): string | null {
+  try {
+    const v = sessionStorage.getItem(NOTICE_KEY)
+    sessionStorage.removeItem(NOTICE_KEY)
+    return v
+  } catch {
+    return null
+  }
+}
+
 /** 游客临时名：玩家-xxxx（每次调用随机；调用方负责缓存以保持会话内稳定） */
 export function makeGuestName(): string {
   return '玩家-' + Math.random().toString(16).slice(2, 6)
