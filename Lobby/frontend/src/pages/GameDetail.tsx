@@ -215,14 +215,14 @@ export default function GameDetail() {
           {/* 启动卡片 */}
           <aside className="w-72 flex-shrink-0 glass-card rounded-3xl p-6 lg:sticky lg:top-24">
             <p className="text-xs font-extrabold text-gray-400 tracking-widest mb-3">准备就绪？</p>
-            <button onClick={handleStart} className="btn-primary w-full py-4 rounded-2xl text-lg">
+            <button onClick={handleStart} className="btn-primary w-full h-14 rounded-2xl text-lg">
               {game.kind === 'external' ? '🚀 启动游戏' : '▶ 单人开始'}
             </button>
             {game.supportsRoomJoin && (
               <>
                 <button
                   onClick={() => navigate(lobbyUrl({ game: game.id }))}
-                  className="btn-secondary w-full mt-3 py-3.5 rounded-2xl text-sm font-extrabold"
+                  className="btn-secondary w-full mt-3 h-14 rounded-2xl text-sm font-extrabold"
                 >
                   🌐 去大厅组队
                 </button>

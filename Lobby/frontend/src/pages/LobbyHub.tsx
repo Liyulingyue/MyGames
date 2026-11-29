@@ -169,7 +169,7 @@ export default function LobbyHub() {
             </div>
             <button
               onClick={() => setCreateOpen(true)}
-              className="btn-primary px-6 py-3.5 rounded-2xl text-sm font-extrabold"
+              className="btn-primary h-12 px-6 rounded-2xl text-sm font-extrabold"
             >
               ➕ 创建房间
             </button>
@@ -182,12 +182,12 @@ export default function LobbyHub() {
                 }}
                 onKeyDown={(e) => e.key === 'Enter' && joinByCode()}
                 placeholder="🔑 房间号"
-                className="input-field px-4 py-2.5 rounded-2xl text-sm w-36"
+                className="input-field h-12 px-4 rounded-2xl text-sm w-36"
               />
               <button
                 onClick={() => joinByCode()}
                 disabled={!roomCode.trim()}
-                className="btn-secondary px-4 py-2.5 rounded-2xl text-sm font-extrabold disabled:opacity-40"
+                className="btn-secondary h-12 px-4 rounded-2xl text-sm font-extrabold disabled:opacity-40"
               >
                 加入
               </button>
