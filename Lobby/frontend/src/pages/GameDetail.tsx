@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Header, Layout } from '../components'
 import { useGameStore } from '../store/gameStore'
-import { artStyle, launchPathOf, useCatalog, useGame } from '../games/catalog'
+import { artStyle, launchPathOf, playersLabel, useCatalog, useGame } from '../games/catalog'
 import { lobbyUrl } from '../../packages/game-sdk/src/index'
 
 interface LiveRoom {
@@ -115,7 +115,7 @@ export default function GameDetail() {
               <p className="text-white/95 mt-1.5 leading-relaxed font-semibold">{game.description}</p>
               <div className="flex flex-wrap gap-2 mt-3">
                 <span className="px-3 py-1 rounded-lg border-2 border-[var(--ink)] bg-white text-xs font-extrabold">
-                  {game.players} 人
+                  {playersLabel(game)}
                 </span>
                 <span className="px-3 py-1 rounded-lg border-2 border-[var(--ink)] bg-[var(--brand-2)] text-white text-xs font-extrabold">
                   {game.kind === 'external' ? '🔗 外接游戏' : '📦 内置游戏'}

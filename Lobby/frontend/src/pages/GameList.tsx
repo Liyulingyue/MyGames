@@ -5,7 +5,7 @@
 import { useEffect } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Header, Layout } from '../components'
-import { artStyle, useCatalog, type CatalogGame } from '../games/catalog'
+import { artStyle, playersLabel, useCatalog, type CatalogGame } from '../games/catalog'
 import { useAuthStore } from '../store/authStore'
 
 const CATS = ['全部', '多人', '体感', '外接']
@@ -54,7 +54,7 @@ function GameTile({ game, index, onOpen }: { game: CatalogGame; index: number; o
         <div className="absolute inset-0 bg-white/25" />
         <span className="game-icon text-5xl drop-shadow-md relative z-10">{game.icon}</span>
         <span className="absolute top-2 right-2 px-2 py-0.5 rounded-md border-2 border-[var(--ink)] bg-white text-[11px] font-extrabold">
-          {game.players}人
+          {playersLabel(game)}
         </span>
         {game.kind === 'external' ? (
           <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md border-2 border-[var(--ink)] bg-[var(--brand-2)] text-white text-[11px] font-extrabold">

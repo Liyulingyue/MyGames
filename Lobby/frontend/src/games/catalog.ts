@@ -30,10 +30,15 @@ export interface CatalogGame {
   allowScores?: boolean
 }
 
-/** 人数显示派生：单人 → N人；连续区间 → min-max人；离散 → a/b/c人 */
-export function playersLabel(game: Pick<CatalogGame, 'playerCounts' | 'players'>): string {
+/**
+ * 人数显示（单一真相源 = playerCounts）。
+ *
+ * 不读 `game.players` 文本列——那是历史遗留的独立存储，与 player_counts 会各说各话
+ * （种子里的 Pose Cars 写着 "1-2"，但它只有 1 人且不支持联机）。
+ */
+export function playersLabel(game: Pick<CatalogGame, 'playerCounts'>): string {
   const counts = (game.playerCounts ?? []).filter((c) => c >= 1 && c <= 8)
-  if (counts.length === 0) return `${game.players}人`
+  if (counts.length === 0) return '1人' // 数据缺失按单人兜底
   if (counts.length === 1) return `${counts[0]}人`
   const min = counts[0]
   const max = counts[counts.length - 1]

@@ -55,7 +55,6 @@ struct BuiltinGame {
     name: &'static str,
     description: &'static str,
     icon: &'static str,
-    players: &'static str,
     c1: &'static str,
     c2: &'static str,
     cats: &'static str,
@@ -70,35 +69,35 @@ const BUILTIN: &[BuiltinGame] = &[
     BuiltinGame {
         id: "pingpong", name: "体感乒乓 3D",
         description: "第一人称体感乒乓 - 独立部署的 Three.js + MediaPipe 游戏，经嵌入契约进场",
-        icon: "🏓", players: "1", c1: "#34d399", c2: "#0d9488", cats: "[\"体感\",\"外接\"]",
+        icon: "🏓", c1: "#34d399", c2: "#0d9488", cats: "[\"体感\",\"外接\"]",
         kind: "external", target: "http://localhost:5180", room_join: 0, counts: "[1]",
         instructions: "[\"需先启动 PingpongGame（开发：npm run dev；生产：docker :16083）\",\"摄像头模式需在 localhost 或 HTTPS 下打开\",\"成绩通过嵌入契约回传大厅\"]",
     },
     BuiltinGame {
         id: "embed-demo", name: "嵌入示例",
         description: "外部游戏接入契约的活文档：10 秒点击挑战，演示身份注入与成绩回传",
-        icon: "🧩", players: "1", c1: "#fbbf24", c2: "#ea580c", cats: "[\"外接\"]",
+        icon: "🧩", c1: "#fbbf24", c2: "#ea580c", cats: "[\"外接\"]",
         kind: "external", target: "/embed-demo.html", room_join: 0, counts: "[1]",
         instructions: "[\"这是给外部游戏开发者看的参考实现\",\"源码：frontend/public/embed-demo.html\",\"接入只需一行 <script src=/lobby-embed.js>\"]",
     },
     BuiltinGame {
         id: "gomoku", name: "五子棋",
         description: "回合制五子棋 - 人机对战或大厅联机对弈，落子无悔",
-        icon: "⚫", players: "1-2", c1: "#d9c89e", c2: "#b89b6c", cats: "[\"回合制\",\"多人\"]",
+        icon: "⚫", c1: "#d9c89e", c2: "#b89b6c", cats: "[\"回合制\",\"多人\"]",
         kind: "internal", target: "/games/gomoku", room_join: 1, counts: "[1,2]",
         instructions: "[\"黑方先行，五子连珠即胜\",\"单人模式对战内置 AI\",\"联机模式走大厅房间，2 人到齐自动开局\",\"落子无悔——想清楚再点\"]",
     },
     BuiltinGame {
         id: "pose-snake-2", name: "PoseSnake 3D (第一人称)",
         description: "3D 第一人称贪吃蛇 - 体感转向，支持大厅联机对战（主机权威）",
-        icon: "🐍", players: "1-4", c1: "#2dd4bf", c2: "#0891b2", cats: "[\"体感\",\"多人\"]",
+        icon: "🐍", c1: "#2dd4bf", c2: "#0891b2", cats: "[\"体感\",\"多人\"]",
         kind: "internal", target: "/games/pose-snake-2", room_join: 1, counts: "[1,2,3,4]",
         instructions: "[\"双手举起当方向盘，倾斜转向\",\"开局面板勾选联机，或从大厅房间列表加入\",\"多条蛇同场吃果实，撞墙原地重生\",\"右下角小地图帮你找方向\"]",
     },
     BuiltinGame {
         id: "pose-cars", name: "Pose Cars 3D",
         description: "3D 障碍赛 - 七车道计时冲线，加速带减速带弯道离心，碰撞掉速",
-        icon: "🏎️", players: "1-2", c1: "#f87171", c2: "#ea580c", cats: "[\"体感\"]",
+        icon: "🏎️", c1: "#f87171", c2: "#ea580c", cats: "[\"体感\"]",
         kind: "internal", target: "/games/pose-cars", room_join: 0, counts: "[1]",
         instructions: "[\"双手举起当方向盘，倾斜转向\",\"踩绿加速带提速，红减速带拖慢\",\"撞车掉速不秒杀，擦路缘也蹭速\",\"计时冲线，用时越短越强\"]",
     },
@@ -107,6 +106,9 @@ const BUILTIN: &[BuiltinGame] = &[
 pub fn seed(db: &Db) {
     let conn = db.0.lock().unwrap();
     for g in BUILTIN {
+        // 人数展示从人数集合派生（单一真相源 = counts）
+        let counts: Vec<i64> = serde_json::from_str(g.counts).unwrap_or_else(|_| vec![1]);
+        let players_display = players_display_from_counts(&counts);
         let _ = conn.execute(
             "INSERT OR IGNORE INTO games (id, name, description, icon, players, color1, color2, cats, kind, path, url, supports_room_join, player_counts, instructions, status, allow_scores, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 'approved', 1, ?15)",
@@ -115,7 +117,7 @@ pub fn seed(db: &Db) {
                 g.name,
                 g.description,
                 g.icon,
-                g.players,
+                players_display,
                 g.c1,
                 g.c2,
                 g.cats,
@@ -134,12 +136,15 @@ pub fn seed(db: &Db) {
 const GAME_COLS: &str = "id, name, description, icon, players, color1, color2, cats, kind, path, url, supports_room_join, player_counts, instructions, status, review_note, owner_user_id, allow_scores";
 
 fn row_to_game(r: &rusqlite::Row) -> rusqlite::Result<CatalogGame> {
+    let player_counts: Vec<i64> =
+        serde_json::from_str(&r.get::<_, String>(12)?).unwrap_or_else(|_| vec![1]);
     Ok(CatalogGame {
         id: r.get(0)?,
         name: r.get(1)?,
         description: r.get(2)?,
         icon: r.get(3)?,
-        players: r.get(4)?,
+        // 人数展示一律从人数集合派生（DB 里的 players 列可能与集合不一致，属历史遗留）
+        players: players_display_from_counts(&player_counts),
         color1: r.get(5)?,
         color2: r.get(6)?,
         cats: serde_json::from_str(&r.get::<_, String>(7)?).unwrap_or_default(),
@@ -147,7 +152,7 @@ fn row_to_game(r: &rusqlite::Row) -> rusqlite::Result<CatalogGame> {
         path: r.get(9)?,
         url: r.get(10)?,
         supports_room_join: r.get::<_, i64>(11)? != 0,
-        player_counts: serde_json::from_str(&r.get::<_, String>(12)?).unwrap_or_else(|_| vec![1]),
+        player_counts,
         instructions: serde_json::from_str(&r.get::<_, String>(13)?).unwrap_or_default(),
         status: r.get(14)?,
         review_note: r.get(15)?,
@@ -290,6 +295,30 @@ pub struct SubmitPayload {
 
 fn default_players() -> String {
     "1".to_string()
+}
+
+/// 人数展示文本：从人数集合派生（不手写——手写的文本会与集合各说各话）。
+///
+/// 单一真相源 = player_counts：种子里的 Pose Cars 曾写着 "1-2"，而它只有 1 人且
+/// 不支持联机，两列数据互相矛盾。前端展示也统一走派生（playersLabel）。
+fn players_display_from_counts(counts: &[i64]) -> String {
+    if counts.is_empty() {
+        return "1".to_string();
+    }
+    if counts.len() == 1 {
+        return format!("{}", counts[0]);
+    }
+    let min = counts[0];
+    let max = counts[counts.len() - 1];
+    if max - min == counts.len() as i64 - 1 {
+        format!("{}-{}", min, max)
+    } else {
+        counts
+            .iter()
+            .map(|c| c.to_string())
+            .collect::<Vec<_>>()
+            .join("/")
+    }
 }
 
 /// 从人数展示文本推导人数集合："1-2" → [1,2]；"1-4" → [1,2,3,4]；"1/2/3" → [1,2,3]；"2人" → [2]
