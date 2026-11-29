@@ -158,14 +158,18 @@ export default function LobbyHub() {
               开房间、约好友、实时联机 —— 房间实时刷新，点「加入」即刻进场
             </p>
           </div>
-          <div className="flex gap-4 items-center">
-            <div className="px-6 py-3 rounded-2xl border-2 border-[var(--ink)] bg-white shadow-[4px_4px_0_var(--ink)] text-center min-w-28">
-              <p className="text-2xl font-extrabold text-[var(--brand)] font-mono">{rooms.length}</p>
-              <p className="text-xs text-gray-500 font-bold">在线房间</p>
+          <div className="flex gap-3 items-center">
+            <div className="h-12 px-5 rounded-2xl border-2 border-[var(--ink)] bg-white shadow-[4px_4px_0_var(--ink)] flex items-center gap-2.5 min-w-36 shrink-0">
+              <span className="text-2xl font-extrabold text-[var(--brand)] font-mono leading-none">
+                {rooms.length}
+              </span>
+              <span className="text-xs text-gray-500 font-bold leading-tight whitespace-nowrap">在线房间</span>
             </div>
-            <div className="px-6 py-3 rounded-2xl border-2 border-[var(--ink)] bg-white shadow-[4px_4px_0_var(--ink)] text-center min-w-28">
-              <p className="text-2xl font-extrabold text-[#16a34a] font-mono">{playersOnline}</p>
-              <p className="text-xs text-gray-500 font-bold">对局中玩家</p>
+            <div className="h-12 px-5 rounded-2xl border-2 border-[var(--ink)] bg-white shadow-[4px_4px_0_var(--ink)] flex items-center gap-2.5 min-w-36 shrink-0">
+              <span className="text-2xl font-extrabold text-[#16a34a] font-mono leading-none">
+                {playersOnline}
+              </span>
+              <span className="text-xs text-gray-500 font-bold leading-tight whitespace-nowrap">对局中玩家</span>
             </div>
             <button
               onClick={() => setCreateOpen(true)}
