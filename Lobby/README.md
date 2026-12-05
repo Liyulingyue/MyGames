@@ -332,7 +332,8 @@ navigate(lobbyUrl({ game: 'your-game' }))   // → /lobby?game=your-game（大�
 但它会拦截不带 CORP 头的跨源 iframe。因此：
 
 - 开发：`vite.config.ts` 的 `coepPerRoute()` 插件对 `/games/ext/*` 不注入 COEP，其余路由照旧；
-- 外接游戏页必须**整页跳转**进入（SPA 内导航不会重新取文档，隔离态洗不掉）；
+- 外接游戏页必须**整页跳转**进入（SPA 内导航不会重新取文档，隔离态洗不掉）；**离开时同理**——
+  该页的 GameDock 小球开了 `fullPageNav`，菜单项走整页跳转，内置游戏页仍是 SPA 路由；
 - 生产 nginx 部署时需同样按 `location /games/ext` 分流（不加 COEP 头），其余 `add_header` 照旧。
 
 ## 内置游戏（开机自带）

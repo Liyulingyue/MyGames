@@ -9,6 +9,14 @@ interface GameDockProps {
   title: string
   /** 游戏自带的设置面板内容（镜头/音效/操控等），在 ⚙️ 设置 中展开 */
   settings?: ReactNode
+  /** 菜单副标题（默认 "MyGames · 大厅菜单"）；外接承载页用它标明游戏来源 */
+  subtitle?: string
+  /**
+   * 菜单项整页跳转（默认 false = SPA 路由）。
+   * 外接承载页（/games/ext/*）必须开启：该页不带 COEP，SPA 内导航离开会带着
+   * 未隔离的文档进体感游戏（MediaPipe 需要跨源隔离），整页跳转才会重取文档。
+   */
+  fullPageNav?: boolean
 }
 
 /**
@@ -19,7 +27,7 @@ interface GameDockProps {
  * 游戏可通过 settings 传入设置面板（对局中实时生效），不单独开配置页。
  * 同时接管原 Header 的会话恢复与玩家名同步职责。
  */
-export default function GameDock({ title, settings }: GameDockProps) {
+export default function GameDock({ title, settings, subtitle, fullPageNav = false }: GameDockProps) {
   const navigate = useNavigate()
   const playerName = useGameStore((s) => s.playerName)
   const setPlayerName = useGameStore((s) => s.setPlayerName)
@@ -72,6 +80,21 @@ export default function GameDock({ title, settings }: GameDockProps) {
     { icon: '👤', label: '用户中心', to: '/account' },
   ]
 
+  // 账号区内容（头像 / 用户名 / 管理员徽章）：原生 <a> 与 <Link> 两种外壳共用
+  const accountIdentity = user && (
+    <>
+      <span className="w-8 h-8 rounded-lg bg-[var(--ink)] text-white font-extrabold flex items-center justify-center text-sm flex-shrink-0">
+        {user.username.slice(0, 1)}
+      </span>
+      <span className="text-sm font-bold text-gray-800 truncate">{user.username}</span>
+      {user.is_admin && (
+        <span className="px-1.5 py-0.5 rounded bg-[var(--brand-2)] text-white text-[10px] font-extrabold flex-shrink-0">
+          ADMIN
+        </span>
+      )}
+    </>
+  )
+
   return (
     <div
       className="fixed left-0 top-1/2 -translate-y-1/2 z-40 flex items-center"
@@ -104,14 +127,14 @@ export default function GameDock({ title, settings }: GameDockProps) {
         <div className="w-56 rounded-2xl border-2 border-[var(--ink)] bg-white shadow-[5px_5px_0_var(--ink)] p-3">
           <div className="px-2 pb-2 mb-2 border-b-2 border-[var(--paper)]">
             <p className="text-sm font-extrabold truncate leading-tight">{title}</p>
-            <p className="text-[10px] text-gray-400 font-bold">MyGames · 大厅菜单</p>
+            <p className="text-[10px] text-gray-400 font-bold">{subtitle ?? 'MyGames · 大厅菜单'}</p>
           </div>
 
           <nav className="space-y-1">
             {items.map((item) => (
               <button
                 key={item.label}
-                onClick={() => navigate(item.to)}
+                onClick={() => (fullPageNav ? window.location.assign(item.to) : navigate(item.to))}
                 className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl border-2 border-transparent text-sm font-bold text-gray-700 hover:border-[var(--ink)] hover:bg-white hover:shadow-[2px_2px_0_var(--ink)] transition-all text-left"
               >
                 <span className="text-base">{item.icon}</span>
@@ -149,21 +172,24 @@ export default function GameDock({ title, settings }: GameDockProps) {
           <div className="mt-2 pt-2 border-t-2 border-[var(--paper)]">
             {user ? (
               <div className="flex items-center gap-2 px-1">
-                <Link
-                  to="/account"
-                  className="flex items-center gap-2 flex-1 min-w-0"
-                  onClick={() => setOpen(false)}
-                >
-                  <span className="w-8 h-8 rounded-lg bg-[var(--ink)] text-white font-extrabold flex items-center justify-center text-sm flex-shrink-0">
-                    {user.username.slice(0, 1)}
-                  </span>
-                  <span className="text-sm font-bold text-gray-800 truncate">{user.username}</span>
-                  {user.is_admin && (
-                    <span className="px-1.5 py-0.5 rounded bg-[var(--brand-2)] text-white text-[10px] font-extrabold flex-shrink-0">
-                      ADMIN
-                    </span>
-                  )}
-                </Link>
+                {/* 整页导航模式下用原生 <a>：与菜单项一致，离开承载页必须重取文档 */}
+                {fullPageNav ? (
+                  <a
+                    href="/account"
+                    className="flex items-center gap-2 flex-1 min-w-0"
+                    onClick={() => setOpen(false)}
+                  >
+                    {accountIdentity}
+                  </a>
+                ) : (
+                  <Link
+                    to="/account"
+                    className="flex items-center gap-2 flex-1 min-w-0"
+                    onClick={() => setOpen(false)}
+                  >
+                    {accountIdentity}
+                  </Link>
+                )}
                 <button
                   onClick={() => logout()}
                   className="btn px-2.5 py-1.5 rounded-lg text-xs flex-shrink-0"

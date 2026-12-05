@@ -308,6 +308,9 @@ dev server 热更新在经历**目录级重构**（搬文件/删目录）后，�
   游戏侧 `useRoomSession().enterRoom()` 的调用点只允许出现在 URL 驱动的 effect 里
 - GameDock 是平台在对局内的**承载位**：菜单本体（导航/账号）是平台的；
   `settings?: ReactNode` 插槽只渲染游戏注入的内容，平台不感知设置语义
+- 外接承载页（`/games/ext/*`）同样是沉浸式（无 Header，GameDock 小球），但必须开
+  `fullPageNav`：该页不带 COEP，SPA 内导航离开会把未隔离的文档带进体感游戏（MediaPipe 需跨源隔离）。
+  `subtitle` 用来标明「外接游戏 · 来源主机」——第三方画面占满视口时，这是玩家唯一能看出来源的地方
 - 游戏侧运行时未来正式化为 game-kit 包时，`games/kit/` 整目录即第一批住户
 
 ## 控制面白名单（常驻 WS 的权力边界）

@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { Layout } from '../../components'
+import { GameDock, Layout } from '../../components'
 import { useGameStore } from '../../store/gameStore'
 import { useCatalog, useGame } from '../../games/catalog'
 
@@ -24,6 +24,25 @@ interface LobbyScore {
   score: number
 }
 type GameMessage = LobbyReady | LobbyScore
+
+/**
+ * 必须「不带 Referer」才返回游戏本体的托管平台（按主机名后缀匹配）。
+ *
+ * ModelScope 创空间（*.ms.show）：被 iframe 加载时，若 Referer 不是自家域，会 302 回
+ * modelscope.cn 的外壳页，而外壳带 X-Frame-Options: SAMEORIGIN → 浏览器拒绝渲染（一片空白）。
+ * 不带 Referer 时它直接返回游戏本体（已实测）。只对这些主机生效——其余外接游戏保持默认，
+ * 以免影响依赖 Referer 的防盗链/统计。
+ */
+const NO_REFERRER_HOST_SUFFIXES = ['.ms.show']
+
+function needsNoReferrer(url: string): boolean {
+  try {
+    const host = new URL(url).hostname
+    return NO_REFERRER_HOST_SUFFIXES.some((s) => host.endsWith(s))
+  } catch {
+    return false
+  }
+}
 
 export default function ExternalGameHost() {
   const { id } = useParams<{ id: string }>()
@@ -98,59 +117,46 @@ export default function ExternalGameHost() {
     )
   }
 
+  const host = new URL(game.url).host
+
+  // 沉浸式承载：与内置游戏一致——Header 退场，GameDock 小球承载菜单；外接画面占满视口。
+  // 本页必须整页加载（无 COEP 隔离），所以 GameDock 开 fullPageNav：离开也走整页跳转，
+  // 否则 SPA 内导航会把未隔离的文档带进体感游戏（MediaPipe 需要跨源隔离）。
   return (
-    <Layout>
-      {/* 本页必须整页加载（无 COEP 隔离），返回也走整页跳转，避免 SPA 内导航弄脏隔离状态 */}
-      <header className="header-gradient backdrop-blur-sm sticky top-0 z-50">
-        <div className="px-8 py-4 flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <a
-              href="/"
-              className="px-3 py-1.5 bg-slate-200 text-slate-700 rounded-lg hover:bg-slate-300 transition-colors text-sm font-medium"
-            >
-              ← 返回
-            </a>
-            <h1 className="text-2xl font-extrabold text-gradient tracking-tight">
-              {game.icon} {game.name}
-            </h1>
-          </div>
-          <span className="text-xs text-gray-500">外部游戏 · {new URL(game.url).host}</span>
+    <main className="relative h-screen w-full overflow-hidden bg-[var(--paper)]">
+      <GameDock title={`${game.icon} ${game.name}`} subtitle={`外接游戏 · ${host} · 大厅菜单`} fullPageNav />
+      <iframe
+        ref={iframeRef}
+        src={src}
+        title={game.name}
+        onLoad={() => {
+          setLoaded(true)
+          postHello()
+        }}
+        className="w-full h-full border-0"
+        allow="camera; microphone; fullscreen"
+        referrerPolicy={needsNoReferrer(game.url) ? 'no-referrer' : undefined}
+      />
+      {!loaded && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-slate-900/85 text-white">
+          <span className="text-5xl animate-bounce">{game.icon}</span>
+          <p className="text-lg font-bold">正在连接 {game.name}…</p>
+          <p className="text-sm text-slate-300 max-w-md text-center">
+            外接游戏运行在作者自己的服务器上，首次加载可能稍慢。
+          </p>
+          <p className="text-xs text-slate-400">若长时间空白，请确认游戏地址 {game.url} 可访问</p>
         </div>
-      </header>
-      <main className="relative flex-1 h-[calc(100vh-80px)]">
-        <iframe
-          ref={iframeRef}
-          src={src}
-          title={game.name}
-          onLoad={() => {
-            setLoaded(true)
-            postHello()
-          }}
-          className="w-full h-full border-0"
-          allow="camera; microphone; fullscreen"
-        />
-        {!loaded && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-slate-900/85 text-white">
-            <span className="text-5xl animate-bounce">{game.icon}</span>
-            <p className="text-lg font-bold">正在连接 {game.name}…</p>
-            <p className="text-sm text-slate-300 max-w-md text-center">
-              需要先启动外部游戏本体。开发模式：在 PingpongGame 目录执行 <code className="bg-black/40 px-2 py-0.5 rounded">npm run dev</code>（:5180）；
-              生产模式：docker（:16083）。
-            </p>
-            <p className="text-xs text-slate-400">若长时间空白，请确认游戏已启动且地址 {game.url} 可访问</p>
-          </div>
-        )}
-        {loaded && !handshook && (
-          <div className="absolute bottom-4 left-4 bg-slate-800/80 text-slate-300 text-xs px-3 py-2 rounded-lg">
-            游戏已载入。该游戏尚未接入嵌入脚本（lobby-embed.js），身份注入与成绩回传未启用
-          </div>
-        )}
-        {handshook && scoreRelayed != null && (
-          <div className="absolute top-4 right-4 bg-green-500/90 text-white text-sm font-bold px-4 py-2 rounded-xl shadow-lg">
-            ✅ 成绩已上报 · 第 {scoreRelayed} 名
-          </div>
-        )}
-      </main>
-    </Layout>
+      )}
+      {loaded && !handshook && (
+        <div className="absolute bottom-4 left-4 bg-slate-800/80 text-slate-300 text-xs px-3 py-2 rounded-lg">
+          游戏已载入。该游戏尚未接入嵌入脚本（lobby-embed.js），身份注入与成绩回传未启用
+        </div>
+      )}
+      {handshook && scoreRelayed != null && (
+        <div className="absolute top-4 right-4 bg-green-500/90 text-white text-sm font-bold px-4 py-2 rounded-xl shadow-lg">
+          ✅ 成绩已上报 · 第 {scoreRelayed} 名
+        </div>
+      )}
+    </main>
   )
 }
