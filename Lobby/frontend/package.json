@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build:sdk": "node scripts/build-sdk.mjs",
+    "build": "node scripts/build-sdk.mjs && tsc && vite build",
     "preview": "vite preview"
   },
   "dependencies": {

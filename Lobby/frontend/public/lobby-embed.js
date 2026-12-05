@@ -1,81 +1,122 @@
-/**
- * MyGames 大厅嵌入契约 —— 外部游戏接入脚本（可选但强烈推荐）。
- *
- * 外部游戏（如 PingpongGame）只需一行：
- *   <script src="http://<lobby-host>/lobby-embed.js"></script>
- *
- * 提供：
- * - 自动向大厅宣告 lobby:ready
- * - 监听大厅注入的 lobby:hello（player_name / game_id），并以 'lobby:hello' DOM 事件转发给游戏
- * - window.LobbyEmbed.reportScore(score) 把成绩回传大厅（大厅落库到 /api/scores）
- *
- * 消息契约（postMessage，双向 *）：
- *   大厅 → 游戏: { type: 'lobby:hello',  game_id, player_name }
- *   游戏 → 大厅: { type: 'lobby:ready' }
- *   游戏 → 大厅: { type: 'lobby:score',  score: number }
+/*!
+ * lobby-embed.js — 被大厅 iframe 承载时的接入脚本（postMessage 通道，含房间消息）
+ * 由 scripts/build-sdk.mjs 从 packages/game-sdk/src 生成，请勿手改。
  */
-;(function () {
-  if (window.parent === window) return // 不在大厅 iframe 里，静默退出
-  var parentWin = window.parent
-
-  function post(msg) {
-    try {
-      parentWin.postMessage(msg, '*')
-    } catch (e) {
-      /* 跨源异常时静默 */
-    }
-  }
-
-  var player = { name: null, gameId: null }
-
-  window.addEventListener('message', function (ev) {
-    var d = ev.data || {}
-    if (d.type === 'lobby:hello') {
-      player.name = d.player_name || null
-      player.gameId = d.game_id || null
-      document.title = player.name ? player.name + ' · ' + document.title.replace(/^[^·]*· /, '') : document.title
-      try {
-        window.dispatchEvent(new CustomEvent('lobby:hello', { detail: player }))
-      } catch (e) {
-        /* 老浏览器降级：游戏可直接读 window.LobbyEmbed.player */
-      }
-    }
-  })
-
-  function announceReady() {
-    post({ type: 'lobby:ready' })
-  }
-  if (document.readyState === 'complete') {
-    announceReady()
-  } else {
-    window.addEventListener('load', announceReady)
-  }
-
-  window.LobbyEmbed = {
-    /** 当前玩家（由大厅注入），未注入时为 { name: null, gameId: null } */
-    player: player,
-    /** 对局结束/得分变化时上报成绩 */
-    reportScore: function (score) {
-      post({ type: 'lobby:score', score: Number(score) || 0 })
-    },
-    /**
-     * 大厅地址（房间的创建 / 匹配 / 加入都在那里发生）。
-     * 外接游戏用它给「去大厅组队」入口——与内置 SDK 的 lobbyUrl() 同语义，
-     * 游戏侧不必写死大厅域名或路径。
-     */
-    lobbyUrl: function (opts) {
-      var o = opts || {}
-      var base = '/lobby'
-      try {
-        var origin = parentWin.location && parentWin.location.origin
-        if (origin) base = origin + '/lobby'
-      } catch (e) {
-        /* 跨源读不到 parent.location 时退回相对路径 */
-      }
-      var q = []
-      if (o.game) q.push('game=' + encodeURIComponent(o.game))
-      if (o.room) q.push('room=' + encodeURIComponent(o.room))
-      return q.length ? base + '?' + q.join('&') : base
-    },
-  }
-})()
+(function() {
+	//#region packages/game-sdk/src/entries/embed.ts
+	function install() {
+		const w = window;
+		if (w.parent === w) return;
+		const parentWin = w.parent;
+		const post = (msg) => {
+			try {
+				parentWin.postMessage(msg, "*");
+			} catch {}
+		};
+		const player = {
+			name: null,
+			gameId: null
+		};
+		const handlers = {};
+		let room = null;
+		const emit = (event, payload) => {
+			handlers[event]?.forEach((cb) => {
+				try {
+					cb(payload);
+				} catch (e) {
+					console.error("[lobby-embed] handler error:", e);
+				}
+			});
+		};
+		w.addEventListener("message", (ev) => {
+			const d = ev.data || {};
+			switch (d.type) {
+				case "lobby:hello":
+					player.name = d.player_name || null;
+					player.gameId = d.game_id || null;
+					try {
+						w.dispatchEvent(new CustomEvent("lobby:hello", { detail: player }));
+					} catch {}
+					emit("hello", player);
+					break;
+				case "lobby:room":
+					room = d.state ?? null;
+					emit("room", room);
+					break;
+				case "lobby:begin":
+					emit("begin", { isHost: !!d.isHost });
+					break;
+				case "lobby:action":
+					emit("action", {
+						from: d.from,
+						payload: d.payload
+					});
+					break;
+				case "lobby:state":
+					emit("state", {
+						from: d.from,
+						payload: d.payload
+					});
+					break;
+				case "lobby:resign":
+					emit("resign", {});
+					break;
+				default: break;
+			}
+		});
+		const api = {
+			player,
+			embedded: true,
+			get room() {
+				return room;
+			},
+			reportScore(score) {
+				post({
+					type: "lobby:score",
+					score: Number(score) || 0
+				});
+			},
+			lobbyUrl(opts = {}) {
+				let base = "/lobby";
+				try {
+					const origin = parentWin.location?.origin;
+					if (origin) base = origin + "/lobby";
+				} catch {}
+				const q = new URLSearchParams();
+				if (opts.game) q.set("game", opts.game);
+				if (opts.room) q.set("room", opts.room);
+				const qs = q.toString();
+				return qs ? `${base}?${qs}` : base;
+			},
+			sendAction(payload) {
+				post({
+					type: "lobby:action",
+					payload
+				});
+			},
+			sendState(payload) {
+				post({
+					type: "lobby:state",
+					payload
+				});
+			},
+			leave() {
+				post({ type: "lobby:leave" });
+			},
+			on(event, cb) {
+				(handlers[event] ||= /* @__PURE__ */ new Set()).add(cb);
+				return api;
+			},
+			off(event, cb) {
+				handlers[event]?.delete(cb);
+				return api;
+			}
+		};
+		w.LobbyEmbed = api;
+		const announce = () => post({ type: "lobby:ready" });
+		if (document.readyState === "complete") announce();
+		else w.addEventListener("load", announce);
+	}
+	install();
+	//#endregion
+})();
