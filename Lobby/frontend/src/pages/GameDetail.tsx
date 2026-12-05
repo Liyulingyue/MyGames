@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Header, Layout } from '../components'
 import { useGameStore } from '../store/gameStore'
-import { artStyle, launchPathOf, playersLabel, useCatalog, useGame } from '../games/catalog'
+import { artStyle, playersLabel, roomLaunchPath, useCatalog, useGame } from '../games/catalog'
 import { lobbyUrl } from '../../packages/game-sdk/src/index'
 
 interface LiveRoom {
@@ -83,13 +83,15 @@ export default function GameDetail() {
     if (game.kind === 'external') {
       window.location.assign(`/games/ext/${game.id}`) // 整页跳转（外接页不带 COEP）
     } else {
-      navigate(launchPathOf(game, playerName))
+      navigate(roomLaunchPath(game, playerName).path)
     }
   }
 
   const handleJoin = (room: LiveRoom) => {
     if (!game.supportsRoomJoin) return
-    navigate(`${launchPathOf(game, playerName)}&room=${encodeURIComponent(room.id)}`)
+    const t = roomLaunchPath(game, playerName, { room: room.id })
+    if (t.fullPage) window.location.assign(t.path)
+    else navigate(t.path)
   }
 
 

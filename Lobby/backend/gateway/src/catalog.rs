@@ -75,10 +75,10 @@ const BUILTIN: &[BuiltinGame] = &[
     },
     BuiltinGame {
         id: "embed-demo", name: "嵌入示例",
-        description: "外部游戏接入契约的活文档：10 秒点击挑战，演示身份注入与成绩回传",
+        description: "外部游戏接入契约的活文档：10 秒点击挑战，演示身份注入、成绩回传与房间联机",
         icon: "🧩", c1: "#fbbf24", c2: "#ea580c", cats: "[\"外接\"]",
-        kind: "external", target: "/embed-demo.html", room_join: 0, counts: "[1]",
-        instructions: "[\"这是给外部游戏开发者看的参考实现\",\"源码：frontend/public/embed-demo.html\",\"接入只需一行 <script src=/lobby-embed.js>\"]",
+        kind: "external", target: "/embed-demo.html", room_join: 1, counts: "[1,2]",
+        instructions: "[\"这是给外部游戏开发者看的参考实现\",\"源码：frontend/public/embed-demo.html\",\"接入只需一行 <script src=/lobby-embed.js>\",\"房间会话由大厅持有：游戏收到 lobby:begin 开打，lobby:action 收对端输入\"]",
     },
     BuiltinGame {
         id: "gomoku", name: "五子棋",

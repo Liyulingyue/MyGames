@@ -206,6 +206,12 @@ node register.mjs ./game.meta.json --lobby http://<lobby> --key dk_xxx
 
 不想装 npm、也没有构建工具？**两段文本，粘进你的游戏页面即可**——纯 HTML/JS 的游戏也能接入大厅。
 
+> **协议只有一份源码**：`public/lobby.js` 与 `public/lobby-embed.js` 都是
+> `packages/game-sdk/src/` 构建出来的产物（`npm run build` 自动生成，勿手改）。
+> 改协议 = 改 SDK 源码，改一次所有接入方生效。
+
+### 路线 A：独立站点（游戏自己连大厅）
+
 **① 引入 SDK（零依赖单文件）**
 
 ```html
@@ -232,20 +238,41 @@ node register.mjs ./game.meta.json --lobby http://<lobby> --key dk_xxx
 </script>
 ```
 
-**开发者中心 `/developer` 的「快速接入」面板**实时生成上面两段（连同填好的元数据 JSON），
-一键复制即可——**或者把那段接入须知喂给大模型，让它生成含这两行的代码**。
+`lobby.js` 能力：`Lobby.Game`（协议层：connect / joinGame / joinRoom / createRoom /
+setRoomPublic / sendAction / sendState / sendChat / on(event) / registerGame(meta)（用 JS
+完成登记，免填表）/ reportScore / isHost() / me()）+
+**`Lobby.RoomSession`**（房间域：进房 / 准备聚合 / 房主开局 / 可见性 / 退出，
+与大厅内置游戏同一份实现，外部开发者不用自己写房间逻辑）。
 
-`lobby.js` 能力：connect / joinGame / joinRoom / createRoom / sendAction / sendState /
-sendChat / on(event) / registerGame(meta)（用 JS 完成登记，免填表）/ reportScore /
-isHost() / me()。与 npm 版 `@lobby/game-sdk` 协议一致。
+### 路线 B：被大厅嵌入（大厅管房间）
+
+游戏由大厅的 iframe 承载时用 `lobby-embed.js`：**房间会话由大厅持有**，
+游戏只收对局消息——不用知道大厅地址，也不用实现准备/开局/可见性。
+
+```html
+<script src="https://<lobby-host>/lobby-embed.js"></script>
+<script>
+  LobbyEmbed.on('hello',  (p)       => console.log('我是', p.name))       // 身份注入
+  LobbyEmbed.on('room',   (st)      => console.log('房间', st.roomId, st.count))  // 房间状态
+  LobbyEmbed.on('begin',  (e)       => startMatch(e.isHost))              // 房主开局 → 开打
+  LobbyEmbed.on('action', (e)       => applyRemote(e.payload))            // 对端输入
+  LobbyEmbed.on('state',  (e)       => applySnapshot(e.payload))          // 主机快照
+  LobbyEmbed.sendAction({ move: 'left' })     // 你的输入（→ 大厅 → 其他人）
+  // LobbyEmbed.sendState({ tick: 42 })        // 快照（仅主机）
+  // LobbyEmbed.reportScore(finalScore)        // 成绩上报
+</script>
+```
+
+**开发者中心 `/developer` 的「快速接入」面板**实时生成上面片段（连同填好的元数据 JSON），
+两条路线可切换——**或者把那段接入须知喂给大模型，让它生成含这两行的代码**。
 
 **三个接入入口的分工**：
 
-| 入口 | 适用 | 通道 |
-|------|------|------|
-| `lobby.js`（零依赖） | 任意页面，纯 HTML/JS，无构建 | 直连 `/ws` |
-| `@lobby/game-sdk`（npm） | 有构建工具的 TS/React 项目 | 直连 `/ws` |
-| `lobby-embed.js` | 游戏被大厅 **iframe 承载**（外接游戏） | postMessage |
+| 入口 | 适用 | 房间由谁持有 | 通道 |
+|------|------|------|------|
+| `lobby.js`（零依赖） | 独立站点，纯 HTML/JS，无构建 | 游戏自己（`Lobby.Game` / `Lobby.RoomSession`） | 直连 `/ws` |
+| `@lobby/game-sdk`（npm） | 有构建工具的 TS/React 项目 | 同上 | 直连 `/ws` |
+| `lobby-embed.js` | 游戏被大厅 **iframe 承载**（外接游戏） | **大厅**（游戏只管对局消息） | postMessage |
 
 ## 游戏接入指南
 

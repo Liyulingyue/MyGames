@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Header, Layout } from '../components'
 import { useGameStore } from '../store/gameStore'
-import { artStyle, launchPathOf, maxPlayersOf, useCatalog } from '../games/catalog'
+import { artStyle, maxPlayersOf, roomLaunchPath, useCatalog } from '../games/catalog'
 import { takeLobbyNotice } from '../../packages/game-sdk/src/index'
 
 interface LiveRoom {
@@ -113,7 +113,7 @@ export default function LobbyHub() {
           setRoomJoinErr('该房间的游戏当前不可用')
           return
         }
-        navigate(`${launchPathOf(game, playerName)}&room=${encodeURIComponent(room.id)}`)
+        navigate(roomLaunchPath(game, playerName, { room: room.id }).path)
       })
       .catch(() => setRoomJoinErr('房间不存在——检查房间号'))
   }
@@ -247,7 +247,11 @@ export default function LobbyHub() {
                     </div>
                     {joinable ? (
                       <button
-                        onClick={() => navigate(`${launchPathOf(game!, playerName)}&room=${encodeURIComponent(r.id)}`)}
+                        onClick={() => {
+                          const t = roomLaunchPath(game!, playerName, { room: r.id })
+                          if (t.fullPage) window.location.assign(t.path)
+                          else navigate(t.path)
+                        }}
                         className="btn-primary px-6 py-2.5 rounded-xl text-sm flex-shrink-0"
                       >
                         加入 →
@@ -357,7 +361,10 @@ export default function LobbyHub() {
                       if (!pickedGame) return
                       setCreateOpen(false)
                       navigate(
-                        `${launchPathOf(pickedGame, playerName)}&create=1&max=${maxPlayersOf(pickedGame)}`
+                        roomLaunchPath(pickedGame, playerName, {
+                          create: true,
+                          max: maxPlayersOf(pickedGame),
+                        }).path
                       )
                     }}
                     className="btn-primary flex-1 py-3 rounded-2xl text-sm font-extrabold"
@@ -370,7 +377,10 @@ export default function LobbyHub() {
                       setCreateOpen(false)
                       // 快速匹配：进匹配池——有同游戏的公开房间就复用，没有就自动建房
                       navigate(
-                        `${launchPathOf(pickedGame, playerName)}&match=1&max=${maxPlayersOf(pickedGame)}`
+                        roomLaunchPath(pickedGame, playerName, {
+                          match: true,
+                          max: maxPlayersOf(pickedGame),
+                        }).path
                       )
                     }}
                     className="btn-secondary flex-1 py-3 rounded-2xl text-sm font-extrabold"

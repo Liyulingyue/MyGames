@@ -19,7 +19,8 @@
       box-shadow: 0 20px 60px rgba(0,0,0,.4);
     }
     h1 { font-size: 28px; margin-bottom: 8px; }
-    .who { color: #fcd34d; font-weight: 600; margin-bottom: 24px; }
+    .who { color: #fcd34d; font-weight: 600; margin-bottom: 8px; }
+    .room { color: #a5b4fc; font-weight: 600; font-size: 13px; margin-bottom: 18px; }
     #score { font-size: 72px; font-weight: 800; line-height: 1; margin: 16px 0; }
     #time { color: #fdba74; font-size: 15px; margin-bottom: 24px; }
     button {
@@ -37,31 +38,59 @@
   <div class="panel">
     <h1>🧩 嵌入示例</h1>
     <p class="who">玩家：<span id="who">（等待大厅注入…）</span></p>
+    <p class="room" id="room">房间：（单人模式）</p>
     <div id="score">0</div>
     <div id="time">10 秒内疯狂点击！</div>
     <button id="btn">开 始</button>
-    <p class="hint">外部游戏接入演示：只需 <code>&lt;script src="/lobby-embed.js"&gt;</code> + <code>LobbyEmbed.reportScore(n)</code></p>
+    <p class="hint">
+      外部游戏接入演示：<code>&lt;script src="/lobby-embed.js"&gt;&lt;/script&gt;<br />
+      身份注入 <code>LobbyEmbed.player.name</code> · 成绩回传 <code>LobbyEmbed.reportScore(n)</code><br />
+      联机：大厅持有房间会话，本页收到 <code>lobby:begin</code> 即开打，<code>LobbyEmbed.sendAction()</code> 上行
+    </p>
   </div>
 
   <script src="/lobby-embed.js"></script>
   <script>
-    var score = 0, timeLeft = 10, playing = false
+    var score = 0, timeLeft = 10, playing = false, inRoom = false
     var $ = function (id) { return document.getElementById(id) }
 
-    window.addEventListener('lobby:hello', function (e) {
-      $('who').textContent = (e.detail && e.detail.player_name) || '访客'
-    })
-    // 兜底：脚本加载晚于 hello 时直接读
-    if (window.LobbyEmbed && LobbyEmbed.player.name) $('who').textContent = LobbyEmbed.player.name
+    // —— 身份：大厅注入（player_name）。旧写法 e.detail.player_name 读不到，
+    //    统一读 LobbyEmbed.player.name（DOM 事件仅作兼容）
+    function showWho() {
+      if (window.LobbyEmbed && LobbyEmbed.player.name) $('who').textContent = LobbyEmbed.player.name
+    }
+    window.addEventListener('lobby:hello', showWho)
+    showWho()
+
+    // —— 房间状态：大厅持有房间会话，这里只显示
+    if (window.LobbyEmbed) {
+      LobbyEmbed.on('room', function (st) {
+        inRoom = !!st && st.phase !== 'none'
+        $('room').textContent = inRoom
+          ? '房间：' + (st.roomId || '').slice(0, 6) + ' · ' + st.count + ' 人' + (st.isHost ? ' · 我是房主' : '')
+          : '房间：（单人模式）'
+        if (inRoom) $('time').textContent = '等房主开局…'
+      })
+      // —— 开局信号
+      LobbyEmbed.on('begin', function (e) {
+        inRoom = true
+        $('time').textContent = '开打！10 秒内疯狂点击！'
+        startRound()
+      })
+      // —— 对端输入（示例：把对方的分数显示出来，演示双向通道）
+      LobbyEmbed.on('action', function (e) {
+        if (e.payload && e.payload.peerScore != null) {
+          $('room').textContent += ' · 对方 ' + e.payload.peerScore + ' 分'
+        }
+      })
+    }
 
     function render() { $('score').textContent = score; $('time').textContent = '剩余 ' + timeLeft + ' 秒' }
 
-    $('btn').addEventListener('click', function () {
-      if (playing) { score++; render(); return }
-      // 兜底：hello 可能晚于首帧渲染，开局时再读一次身份
-      if (window.LobbyEmbed && LobbyEmbed.player.name) $('who').textContent = LobbyEmbed.player.name
+    function startRound() {
       score = 0; timeLeft = 10; playing = true
       $('btn').textContent = '点我！'
+      render()
       var iv = setInterval(function () {
         timeLeft--; render()
         if (timeLeft <= 0) {
@@ -71,6 +100,17 @@
           if (window.LobbyEmbed) LobbyEmbed.reportScore(score)
         }
       }, 1000)
+    }
+
+    $('btn').addEventListener('click', function () {
+      if (playing) {
+        score++; render()
+        // 联机时把分数上行（演示游戏自定义消息走大厅中继）
+        if (inRoom && window.LobbyEmbed) LobbyEmbed.sendAction({ peerScore: score })
+        return
+      }
+      showWho() // 兜底：hello 可能晚于首帧渲染，开局时再读一次身份
+      startRound()
     })
     render()
   </script>

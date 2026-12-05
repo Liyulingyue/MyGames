@@ -296,7 +296,8 @@ dev server 热更新在经历**目录级重构**（搬文件/删目录）后，�
 |----|------|------|------|
 | 平台组件 | `frontend/src/components/` | Header / Layout / GameDock / RoomLobbyPanel / AuthModal | 被非游戏页面使用 |
 | 平台数据 | `frontend/src/games/catalog.ts` | 目录加载（/api/games）——大厅的数据层 | 被游戏墙/详情/审核台使用 |
-| 游戏侧运行时 | `frontend/src/games/kit/` | Camera / GameStartPanel / 游戏循环 / 音效 / 姿态检测 + Worker / **多人会话** / **成绩上报** | **只被 pages/games/ 使用** |
+| **接入协议** | `frontend/packages/game-sdk/src/` | LobbyClient（协议）/ **RoomSession（房间域）** / lobbyUrl / score | **唯一一份实现**；`public/lobby.js`、`public/lobby-embed.js` 都是它的构建产物 |
+| 游戏侧运行时 | `frontend/src/games/kit/` | Camera / GameStartPanel / 游戏循环 / 音效 / 姿态检测 + Worker / 房间会话的 React 适配层 | **只被 pages/games/ 使用** |
 | 内置游戏本体 | `frontend/src/pages/games/` | 开机自带的演示游戏（跟随平台发行，但归属游戏侧） | — |
 
 - 设置积木、镜头控制等游戏 UI 归 `pages/games/settings-ui.tsx`——不进平台组件库
@@ -306,6 +307,15 @@ dev server 热更新在经历**目录级重构**（搬文件/删目录）后，�
   游戏页只在 URL 带 `?create=1`（建房）/ `?match=1`（匹配）/ `?room=`（加入）时**被动进入**，
   联机入口用 SDK 的 `lobbyUrl()` 跳大厅（地址由 SDK 统一提供，游戏不写死路径/IP）。
   游戏侧 `useRoomSession().enterRoom()` 的调用点只允许出现在 URL 驱动的 effect 里
+- **协议只有一份源码**：`public/lobby.js` / `public/lobby-embed.js` 由
+  `scripts/build-sdk.mjs` 从 `packages/game-sdk/src/` 生成（`npm run build` 自动跑）。
+  手抄副本会漂移——历史上 `lobby.js` 曾是手抄的第二份实现，于是握手丢消息、
+  缺 setRoomPublic、跨源时连错地址。现在改协议 = 改 SDK 源码
+- **房间域只有一份实现**：SDK 的 `RoomSession`（框架无关）。内置游戏经
+  `useRoomSession`（React 适配层）使用它；独立站点经 `Lobby.RoomSession` 使用它；
+  被大厅 iframe 承载的外接游戏则由**承载页持有**它——游戏只收对局消息
+  （`lobby:room` / `lobby:begin` / `lobby:action` / `lobby:state` / `lobby:resign`），
+  不需要知道大厅地址，也不用自己实现准备/开局/可见性
 - GameDock 是平台在对局内的**承载位**：菜单本体（导航/账号）是平台的；
   `settings?: ReactNode` 插槽只渲染游戏注入的内容，平台不感知设置语义
 - 外接承载页（`/games/ext/*`）同样是沉浸式（无 Header，GameDock 小球），但必须开

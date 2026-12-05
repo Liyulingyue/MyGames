@@ -104,10 +104,31 @@ export function useGame(id: string | undefined): CatalogGame | undefined {
   return useCatalog((s) => s.games.find((g) => g.id === id))
 }
 
-/** 内部游戏启动地址 */
-export function launchPathOf(game: CatalogGame, playerName: string): string {
-  const q = `player=${encodeURIComponent(playerName)}`
-  return `${game.path}?${q}`
+export interface RoomLaunch {
+  path: string
+  /** 必须整页加载（外接承载页不带 COEP，SPA 导航会带着未隔离的文档） */
+  fullPage: boolean
+}
+
+/**
+ * 进房链接：内置游戏走自身路由；外接游戏走承载页 `/games/ext/:id`。
+ *
+ * 外接游戏没有自己的 `path`（它们是外部地址），房间会话由承载页持有，
+ * 所以建房 / 匹配 / 加入都必须落到承载页上——否则会跳到 `null?player=…`。
+ */
+export function roomLaunchPath(
+  game: Pick<CatalogGame, 'id' | 'kind' | 'path'>,
+  playerName: string,
+  params: { create?: boolean; match?: boolean; room?: string; max?: number } = {}
+): RoomLaunch {
+  const q = new URLSearchParams({ player: playerName })
+  if (params.create) q.set('create', '1')
+  if (params.match) q.set('match', '1')
+  if (params.room) q.set('room', params.room)
+  if (params.max != null) q.set('max', String(params.max))
+  const external = game.kind === 'external'
+  const base = external ? `/games/ext/${game.id}` : (game.path ?? `/games/${game.id}`)
+  return { path: `${base}?${q.toString()}`, fullPage: external }
 }
 
 /** 卡片缩略图渐变（内联样式：目录颜色来自数据库，无法走 tailwind 静态类） */

@@ -12,7 +12,7 @@ import { parseMetaJson, metaTemplate } from './metaJson'
 
 /**
  * 零安装快速接入面板的可见开关。
- * 功能（lobby.js 零依赖 SDK + 可复制片段）已就绪并经 E2E 验证，
+ * 功能（lobby.js / lobby-embed.js 零依赖 SDK + 可复制片段）已就绪并经 E2E 验证，
  * 暂不在页面露出——待零安装接入成为主推路径时置 true 即可。
  */
 const SHOW_QUICK_ACCESS = false
@@ -44,6 +44,8 @@ export default function Developer() {
   const [copied, setCopied] = useState(false)
   // 注意：所有 useState 必须排在下面的 `if (!user) return` 之前（Hooks 规则）
   const [quickCopied, setQuickCopied] = useState<'meta' | 'snippet' | null>(null)
+  /** 接入路线：false = 独立站点（lobby.js）/ true = 被大厅嵌入（lobby-embed.js） */
+  const [embedRoute, setEmbedRoute] = useState(false)
 
   // 登记表单
   const [jsonOpen, setJsonOpen] = useState(false)
@@ -190,6 +192,39 @@ export default function Developer() {
     null,
     2
   )
+  // 嵌入路线片段：被大厅 iframe 承载时用（大厅持有房间会话，游戏只管对局消息）
+  const embedSnippet = `<!-- ① 引入大厅嵌入脚本（零依赖，单文件） -->
+<script src="${origin}/lobby-embed.js"></script>
+
+<!-- ② 接入大厅：身份 / 房间 / 对局消息 / 成绩 -->
+<script>
+  // 身份（大厅注入）
+  LobbyEmbed.on('hello', function (p) { console.log('我是', p.name) })
+
+  // 房间状态（大厅持有房间会话：准备/开局/可见性都由大厅管）
+  LobbyEmbed.on('room', function (st) {
+    console.log('房间', st.roomId, st.count, '人', st.isHost ? '(我是房主)' : '')
+  })
+
+  // 房主开局 → 开打
+  LobbyEmbed.on('begin', function (e) { startMatch(e.isHost) })
+
+  // 收：别人的输入（对端经大厅中继）
+  LobbyEmbed.on('action', function (e) { console.log('来自', e.from, '的输入', e.payload) })
+
+  // 收：主机快照
+  LobbyEmbed.on('state', function (e) { console.log('主机快照', e.payload) })
+
+  // 发：你的输入（→ 大厅 → 房内其他人）
+  LobbyEmbed.sendAction({ move: 'left' })
+
+  // 发：快照（仅主机）
+  // LobbyEmbed.sendState({ tick: 42 })
+
+  // 一局结束：上报成绩（玩家开关默认关）
+  // LobbyEmbed.reportScore(finalScore)
+</script>`
+
   const quickSnippet = `<!-- ① 引入大厅 SDK（零依赖，单文件） -->
 <script src="${origin}/lobby.js"></script>
 
@@ -578,14 +613,37 @@ export default function Developer() {
                 </button>
               </div>
 
-              {/* ② 接入代码片段 */}
-              <p className="text-xs font-extrabold text-gray-700 mb-1.5 mt-4">② 接入代码（粘进 HTML 即可）</p>
+              {/* ② 接入代码片段：两条路线 */}
+              <p className="text-xs font-extrabold text-gray-700 mb-1.5 mt-4">
+                ② 接入代码（粘进 HTML 即可）——按你的部署方式二选一
+              </p>
+              <div className="flex gap-2 mb-2">
+                {(
+                  [
+                    ['独立站点（自己开大厅连接）', 'snippet', 'lobby.js'],
+                    ['被大厅嵌入（大厅管房间）', 'embed', 'lobby-embed.js'],
+                  ] as const
+                ).map(([label, kind, file]) => (
+                  <button
+                    key={kind}
+                    onClick={() => setEmbedRoute(kind === 'embed')}
+                    className={`flex-1 px-3 py-2 rounded-xl text-xs font-extrabold border-2 transition-all ${
+                      (kind === 'embed') === embedRoute
+                        ? 'bg-[var(--ink)] text-white border-[var(--ink)]'
+                        : 'bg-white text-gray-600 border-[var(--ink)] hover:translate-y-[-1px]'
+                    }`}
+                  >
+                    {label}
+                    <span className="block text-[10px] font-bold opacity-70">{file}</span>
+                  </button>
+                ))}
+              </div>
               <div className="relative">
                 <pre className="border-2 border-[var(--ink)] rounded-xl p-3 pr-12 text-[11px] font-mono overflow-x-auto leading-relaxed bg-[var(--ink)] text-[#d8f999]">
-{quickSnippet}
+{embedRoute ? embedSnippet : quickSnippet}
                 </pre>
                 <button
-                  onClick={() => copyText(quickSnippet, 'snippet')}
+                  onClick={() => copyText(embedRoute ? embedSnippet : quickSnippet, 'snippet')}
                   className="absolute top-2 right-2 px-2 py-1 rounded-lg text-[10px] font-extrabold border-2 border-[#d8f999] text-[#d8f999] hover:bg-[#d8f999] hover:text-[var(--ink)] transition-all"
                 >
                   {quickCopied === 'snippet' ? '✓ 已复制' : '复制'}
@@ -593,9 +651,20 @@ export default function Developer() {
               </div>
 
               <p className="text-xs text-gray-400 mt-3 font-medium leading-relaxed">
-                <b className="text-gray-600">lobby.js</b> 是零依赖单文件 SDK：直连大厅 WebSocket 拿身份、
-                进房/建房、收发输入与快照、上报成绩。纯 HTML 游戏也能用（无需 npm / 构建工具）。
-                {freshKey && '（把上面片段里的 dk_xxx 换成你刚生成的 Key 即可自动完成登记归属）'}
+                {embedRoute ? (
+                  <>
+                    <b className="text-gray-600">lobby-embed.js</b>：你的游戏被大厅 iframe 承载时用。
+                    <b className="text-gray-600">房间会话由大厅持有</b>——准备、开局、可见性都是大厅的事，
+                    你只管对局消息（begin 开打 / action 对端输入 / state 主机快照）。
+                    游戏不需要知道大厅地址，也不用自己实现房间逻辑。
+                  </>
+                ) : (
+                  <>
+                    <b className="text-gray-600">lobby.js</b> 是零依赖单文件 SDK：直连大厅 WebSocket 拿身份、
+                    进房/建房、收发输入与快照、上报成绩。纯 HTML 游戏也能用（无需 npm / 构建工具）。
+                    {freshKey && '（把上面片段里的 dk_xxx 换成你刚生成的 Key 即可自动完成登记归属）'}
+                  </>
+                )}
               </p>
             </div>
             )}
