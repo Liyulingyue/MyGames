@@ -2,7 +2,7 @@
  * lobby-embed.js — 被大厅 iframe 承载时的接入脚本（postMessage 通道，含房间消息）
  * 由 scripts/build-sdk.mjs 从 packages/game-sdk/src 生成，请勿手改。
  *
- * ✓ 推荐路线：游戏被大厅 iframe 承载，房间会话与连接都由大厅持有，
+ * ✓ 开发者接入用这条：游戏被大厅 iframe 承载，房间会话与连接都由大厅持有，
  *   游戏只处理对局消息（begin / action / state / resign）。
  */
 (function() {

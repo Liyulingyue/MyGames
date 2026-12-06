@@ -246,6 +246,63 @@ export default function AdminReview() {
             </div>
           </section>
         )}
+
+        {/* 平台风险与加固（管理员视角；不面向普通开发者） */}
+        <section className="mt-12">
+          <h2 className="text-lg font-extrabold mb-4 flex items-center gap-2">
+            <div className="section-line" /> 平台风险与加固
+          </h2>
+          <div className="glass-card rounded-3xl p-6 border-l-4 border-l-[var(--bad)]">
+            <p className="font-extrabold text-gray-900 mb-3 flex items-center gap-2">
+              <span>🛡️</span> WebSocket 端点当前不鉴权（Origin 与令牌都不校验）
+            </p>
+            <p className="text-sm text-gray-700 leading-relaxed font-medium">
+              大厅的 <code className="bg-gray-100 px-1.5 py-0.5 rounded font-mono text-xs">/ws</code>{' '}
+              对任何来源开放连接。因此：
+            </p>
+            <ul className="mt-3 space-y-2 text-sm text-gray-700 font-medium">
+              <li className="flex gap-2">
+                <span className="text-[var(--bad)] font-extrabold flex-shrink-0">①</span>
+                <span>
+                  任何站点都能连上大厅 WS、自建房间，把大厅当成<strong>匿名公共中继</strong>；
+                </span>
+              </li>
+              <li className="flex gap-2">
+                <span className="text-[var(--bad)] font-extrabold flex-shrink-0">②</span>
+                <span>
+                  任何第三方页面都能用 iframe 嵌入已上架的游戏，借它（和它暴露的大厅地址）建立这些连接
+                  —— 「公网穿透」式的搭便车；
+                </span>
+              </li>
+              <li className="flex gap-2">
+                <span className="text-[var(--bad)] font-extrabold flex-shrink-0">③</span>
+                <span>
+                  大厅一旦承载比赛 / 官方活动这类高价值场景，开放中继不可接受。
+                </span>
+              </li>
+            </ul>
+            <div className="mt-4 px-4 py-3 rounded-2xl border-2 border-[var(--ink)] bg-[var(--paper)]">
+              <p className="text-xs font-extrabold text-gray-700 mb-2">缓解与加固（按成本排序）</p>
+              <ol className="text-xs text-gray-600 font-medium space-y-1 list-decimal list-inside">
+                <li>
+                  <strong>Origin 白名单</strong> —— 只允许平台自身域名与已登记作品的域名建连；
+                  挡掉「别人的网站在你页面里偷偷连你 WS」
+                </li>
+                <li>
+                  <strong>连接级限流</strong> —— 每 IP 的并发连接数 / 建房速率上限，挡滥用
+                </li>
+                <li>
+                  <strong>房间配额</strong> —— 仅「官方」作品可开公开房，或限制单 IP 房间数
+                </li>
+              </ol>
+            </div>
+            <p className="mt-4 text-xs text-gray-500 font-medium leading-relaxed">
+              当前对外分发策略：<strong>只给开发者 lobby-embed.js</strong>（连接与房间均由大厅持有，
+              游戏不暴露大厅地址、也无法自行开房）；独立的 <code className="bg-gray-100 px-1 rounded font-mono">lobby.js</code>{' '}
+              仅供自建/自部署场景，需先完成上述加固或使用私有网关。详见 ARCHITECTURE「现状盘点」。
+            </p>
+          </div>
+        </section>
       </main>
     </Layout>
   )

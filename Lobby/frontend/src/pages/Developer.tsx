@@ -45,8 +45,6 @@ export default function Developer() {
   const [copied, setCopied] = useState(false)
   // 注意：所有 useState 必须排在下面的 `if (!user) return` 之前（Hooks 规则）
   const [quickCopied, setQuickCopied] = useState<'meta' | 'snippet' | null>(null)
-  /** 接入路线：true = 被大厅嵌入（lobby-embed.js，推荐）/ false = 独立站点（lobby.js） */
-  const [embedRoute, setEmbedRoute] = useState(true)
 
   // 登记表单
   const [jsonOpen, setJsonOpen] = useState(false)
@@ -226,40 +224,7 @@ export default function Developer() {
   // LobbyEmbed.reportScore(finalScore)
 </script>`
 
-  const quickSnippet = `<!-- ① 引入大厅 SDK（零依赖，单文件） -->
-<script src="${origin}/lobby.js"></script>
 
-<!-- ② 接入大厅：拿身份 / 进房 / 收发消息 / 报成绩 -->
-<script>
-  const lobby = new Lobby.Game({
-    gameId: '${demoId}',
-    playerName: 'Alice',          // 省略则取 URL ?player=
-    lobbyUrl: '${origin}',        // 跨源部署时必填；同源可省略
-    devKey: '${freshKey ?? 'dk_xxx'}',   // 用于登记归属
-  })
-
-  // 进房（大厅按作品分配房间）
-  lobby.joinGame({ maxPlayers: 2 })
-
-  // 收：别人的输入（你是主机时用它驱动全场）
-  lobby.on('peer_action', ({ from, payload }) => {
-    console.log('来自', from, '的输入', payload)
-  })
-
-  // 收：主机快照
-  lobby.on('game_state', ({ from, payload }) => {
-    console.log('主机', from, '的快照', payload)
-  })
-
-  // 发：你的输入（→ 房内其他人）
-  lobby.sendAction({ move: 'left', power: 0.7 })
-
-  // 发：快照（仅主机）
-  // lobby.sendState({ tick: 42, ball: { x: 1, y: 2 } })
-
-  // 一局结束：上报成绩（玩家开关默认关，需用户同意）
-  // lobby.reportScore(finalScore)
-</script>`
 
   const copyText = async (text: string, which: 'meta' | 'snippet') => {
     try {
@@ -614,37 +579,16 @@ export default function Developer() {
                 </button>
               </div>
 
-              {/* ② 接入代码片段：两条路线 */}
+              {/* ② 接入代码片段：只有「被大厅嵌入」一条路线 */}
               <p className="text-xs font-extrabold text-gray-700 mb-1.5 mt-4">
-                ② 接入代码（粘进 HTML 即可）——按你的部署方式二选一
+                ② 接入代码（粘进 HTML 即可）
               </p>
-              <div className="flex gap-2 mb-2">
-                {(
-                  [
-                    ['被大厅嵌入（大厅管房间）', 'embed', 'lobby-embed.js'],
-                    ['独立站点（自己开大厅连接）', 'snippet', 'lobby.js'],
-                  ] as const
-                ).map(([label, kind, file]) => (
-                  <button
-                    key={kind}
-                    onClick={() => setEmbedRoute(kind === 'embed')}
-                    className={`flex-1 px-3 py-2 rounded-xl text-xs font-extrabold border-2 transition-all ${
-                      (kind === 'embed') === embedRoute
-                        ? 'bg-[var(--ink)] text-white border-[var(--ink)]'
-                        : 'bg-white text-gray-600 border-[var(--ink)] hover:translate-y-[-1px]'
-                    }`}
-                  >
-                    {label}
-                    <span className="block text-[10px] font-bold opacity-70">{file}</span>
-                  </button>
-                ))}
-              </div>
               <div className="relative">
                 <pre className="border-2 border-[var(--ink)] rounded-xl p-3 pr-12 text-[11px] font-mono overflow-x-auto leading-relaxed bg-[var(--ink)] text-[#d8f999]">
-{embedRoute ? embedSnippet : quickSnippet}
+{embedSnippet}
                 </pre>
                 <button
-                  onClick={() => copyText(embedRoute ? embedSnippet : quickSnippet, 'snippet')}
+                  onClick={() => copyText(embedSnippet, 'snippet')}
                   className="absolute top-2 right-2 px-2 py-1 rounded-lg text-[10px] font-extrabold border-2 border-[#d8f999] text-[#d8f999] hover:bg-[#d8f999] hover:text-[var(--ink)] transition-all"
                 >
                   {quickCopied === 'snippet' ? '✓ 已复制' : '复制'}
@@ -652,31 +596,11 @@ export default function Developer() {
               </div>
 
               <p className="text-xs text-gray-400 mt-3 font-medium leading-relaxed">
-                {embedRoute ? (
-                  <>
-                    <b className="text-gray-600">lobby-embed.js</b>：你的游戏被大厅 iframe 承载时用。
-                    <b className="text-gray-600">房间会话由大厅持有</b>——准备、开局、可见性都是大厅的事，
-                    你只管对局消息（begin 开打 / action 对端输入 / state 主机快照）。
-                    游戏不需要知道大厅地址，也不用自己实现房间逻辑。
-                    <span className="block mt-1 text-[#16a34a] font-extrabold">
-                      ✓ 推荐路线：连接由大厅持有，游戏不暴露大厅地址，也无法自行开房。
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <b className="text-gray-600">lobby.js</b> 是零依赖单文件 SDK：直连大厅 WebSocket 拿身份、
-                    进房/建房、收发输入与快照、上报成绩。纯 HTML 游戏也能用（无需 npm / 构建工具）。
-                    {freshKey && '（把上面片段里的 dk_xxx 换成你刚生成的 Key 即可自动完成登记归属）'}
-                    <span className="block mt-2 px-2.5 py-2 rounded-xl border-2 border-[var(--bad)] bg-[#fee2e2] text-[var(--bad)] font-extrabold">
-                      ⚠️ 安全须知：这条路线让游戏自己连接大厅的 WebSocket，而大厅 WS 目前不校验
-                      Origin / 不校验令牌 —— 任何站点都能连上大厅自建房间（把它当匿名公共中继），
-                      任何第三方页面也能用 iframe 嵌入你的游戏来「搭便车」建立这些连接。
-                      <b className="block mt-1">正式上架前请确认大厅已加固（Origin 白名单 / 连接限流 /
-                        房间配额），或自行部署一套私有网关。</b>
-                      不确定就用被大厅嵌入那条（lobby-embed.js）。
-                    </span>
-                  </>
-                )}
+                <b className="text-gray-600">lobby-embed.js</b>：你的游戏会被大厅 iframe 承载，
+                <b className="text-gray-600">房间会话由大厅持有</b>——准备、开局、可见性都是大厅的事，
+                你只管对局消息（begin 开打 / action 对端输入 / state 主机快照）。
+                游戏不需要知道大厅地址，也不用自己实现房间逻辑。
+                {freshKey && '（把上面片段里的 dk_xxx 换成你刚生成的 Key 即可自动完成登记归属）'}
               </p>
             </div>
             )}

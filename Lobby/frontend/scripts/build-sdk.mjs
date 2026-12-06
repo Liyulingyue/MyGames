@@ -22,20 +22,18 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const banner = (name, desc, extra = '') =>
   `/*!\n * ${name} — ${desc}\n * 由 scripts/build-sdk.mjs 从 packages/game-sdk/src 生成，请勿手改。\n${extra} */\n`
 
-/** 对外文件头部的安全须知（第一屏可见，开发者打开就能看到） */
+/**
+ * 对外文件头部的说明。
+ * lobby.js 只供自建/自部署场景，其平台侧风险与加固方案属运维范畴
+ * （记录在管理台与 ARCHITECTURE），不在面向开发者的文件里展开。
+ */
 const LOBBY_SECURITY_NOTICE = ` *
- * ⚠️ 安全须知（正式上架前必读）
- * 本文件让游戏自己连接大厅的 WebSocket，而大厅 WS 目前不校验 Origin / 不校验令牌：
- *   1) 任何站点都能连上大厅自建房间，把它当匿名公共中继；
- *   2) 任何第三方页面都能用 iframe 嵌入你的游戏，借你的游戏（和你的大厅地址）
- *      建立这些连接 —— "公网穿透"式的搭便车；
- *   3) 大厅承载比赛 / 官方活动等高价值场景时，开放中继不可接受。
- * 优先用 lobby-embed.js（连接由大厅持有，游戏不暴露大厅地址也无法自行开房）；
- * 走本路线前请确认大厅已加固（Origin 白名单 / 连接限流 / 房间配额），或自建私有网关。
+ * 自建 / 自部署场景专用：游戏自己连接大厅的 WebSocket 并自己持有房间。
+ * 平台侧的接入前提由部署方（管理员）评估，见管理台「平台风险与加固」。
 `
 
 const EMBED_NOTICE = ` *
- * ✓ 推荐路线：游戏被大厅 iframe 承载，房间会话与连接都由大厅持有，
+ * ✓ 开发者接入用这条：游戏被大厅 iframe 承载，房间会话与连接都由大厅持有，
  *   游戏只处理对局消息（begin / action / state / resign）。
 `
 
