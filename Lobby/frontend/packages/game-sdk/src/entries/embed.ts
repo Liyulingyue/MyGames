@@ -73,6 +73,8 @@ function install(): void {
   const player: LobbyEmbedPlayer = { name: null, gameId: null }
   const handlers: Record<string, Set<Handler>> = {}
   let room: RoomSessionState | null = null
+  /** 大厅地址——由大厅在 lobby:hello 里主动告知（跨源时读不到 parent.location） */
+  let lobbyOrigin: string | null = null
 
   const emit = (event: string, payload?: unknown) => {
     handlers[event]?.forEach((cb) => {
@@ -90,6 +92,8 @@ function install(): void {
       case 'lobby:hello': {
         player.name = d.player_name || null
         player.gameId = d.game_id || null
+        // 大厅地址：大厅主动告知（跨源 iframe 读不到 parent.location）
+        if (d.lobby_url) lobbyOrigin = String(d.lobby_url).replace(/\/+$/, '')
         // 旧契约：同时以 DOM 事件转发，兼容已按 CustomEvent 写的游戏
         try {
           w.dispatchEvent(new CustomEvent('lobby:hello', { detail: player }))
@@ -130,12 +134,15 @@ function install(): void {
       post({ type: 'lobby:score', score: Number(score) || 0 })
     },
     lobbyUrl(opts: { game?: string; room?: string } = {}) {
-      let base = '/lobby'
-      try {
-        const origin = parentWin.location?.origin
-        if (origin) base = origin + '/lobby'
-      } catch {
-        /* 跨源读不到 parent.location 时退回相对路径 */
+      // 优先用大厅告知的地址；同源时可从 parent.location 兜底
+      let base = lobbyOrigin ? lobbyOrigin + '/lobby' : '/lobby'
+      if (!lobbyOrigin) {
+        try {
+          const origin = parentWin.location?.origin
+          if (origin) base = origin + '/lobby'
+        } catch {
+          /* 跨源读不到 parent.location：等大厅告知 lobby_url */
+        }
       }
       const q = new URLSearchParams()
       if (opts.game) q.set('game', opts.game)

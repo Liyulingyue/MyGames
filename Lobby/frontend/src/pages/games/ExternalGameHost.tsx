@@ -22,6 +22,8 @@ interface LobbyHello {
   type: 'lobby:hello'
   game_id: string
   player_name: string
+  /** 大厅地址：跨源 iframe 读不到 parent.location，由大厅主动告知 */
+  lobby_url: string
 }
 interface LobbyReady {
   type: 'lobby:ready'
@@ -109,7 +111,12 @@ export default function ExternalGameHost() {
 
   const postHello = useCallback(() => {
     if (!id) return
-    const msg: LobbyHello = { type: 'lobby:hello', game_id: id, player_name: playerName }
+    const msg: LobbyHello = {
+      type: 'lobby:hello',
+      game_id: id,
+      player_name: playerName,
+      lobby_url: typeof location !== 'undefined' ? location.origin : '',
+    }
     postToGame(msg)
   }, [id, playerName, postToGame])
 

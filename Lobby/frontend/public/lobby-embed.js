@@ -19,6 +19,8 @@
 		};
 		const handlers = {};
 		let room = null;
+		/** 大厅地址——由大厅在 lobby:hello 里主动告知（跨源时读不到 parent.location） */
+		let lobbyOrigin = null;
 		const emit = (event, payload) => {
 			handlers[event]?.forEach((cb) => {
 				try {
@@ -34,6 +36,7 @@
 				case "lobby:hello":
 					player.name = d.player_name || null;
 					player.gameId = d.game_id || null;
+					if (d.lobby_url) lobbyOrigin = String(d.lobby_url).replace(/\/+$/, "");
 					try {
 						w.dispatchEvent(new CustomEvent("lobby:hello", { detail: player }));
 					} catch {}
@@ -77,8 +80,8 @@
 				});
 			},
 			lobbyUrl(opts = {}) {
-				let base = "/lobby";
-				try {
+				let base = lobbyOrigin ? lobbyOrigin + "/lobby" : "/lobby";
+				if (!lobbyOrigin) try {
 					const origin = parentWin.location?.origin;
 					if (origin) base = origin + "/lobby";
 				} catch {}
