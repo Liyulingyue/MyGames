@@ -970,3 +970,223 @@ async fn rooms_handler(State(state): State<Arc<AppState>>) -> Json<serde_json::V
         .collect();
     Json(serde_json::json!({ "rooms": list }))
 }
+
+// ============================================================================
+// 测试：房间域契约（回归护栏）
+//
+// 这些是本项目反复手工 E2E 验证过的行为 —— 现在固化成单元测试，
+// 免得以后改协议/房间逻辑时静默破坏（例如"消息跨房间泄漏"这类）。
+//
+// 只测纯逻辑层（不进 WS 端到端）：房间分配、隔离、可见性、容量钳制。
+// ============================================================================
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 临时 SQLite（内存库不支持 WAL，故用临时文件）+ 播种内置目录
+    fn test_state() -> Arc<AppState> {
+        let path = std::env::temp_dir().join(format!(
+            "mygames-test-{}-{}.db",
+            std::process::id(),
+            generate_id()
+        ));
+        let db = db::Db::open(path.to_str().unwrap()).expect("open test db");
+        catalog::seed(&db);
+        Arc::new(AppState {
+            rooms: RwLock::new(HashMap::new()),
+            conns: RwLock::new(HashMap::new()),
+            db,
+            score_rate: tokio::sync::Mutex::new(HashMap::new()),
+        })
+    }
+
+    /// 模拟一条已建立的 WS 连接（真实流程：websocket_stream 先注册连接，再处理进房消息）
+    async fn connect(state: &Arc<AppState>, player_id: &str) {
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        state.conns.write().await.insert(
+            player_id.to_string(),
+            Connection {
+                room_id: None,
+                tx,
+            },
+        );
+    }
+
+    /// 连上并进房（一步到位）
+    async fn join(state: &Arc<AppState>, player_id: &str, name: &str, game: &str, max: Option<usize>) {
+        connect(state, player_id).await;
+        join_room(state, player_id, payload(name, game, max), None, false).await;
+    }
+
+    fn payload(name: &str, game: &str, max: Option<usize>) -> JoinGamePayload {
+        JoinGamePayload {
+            player_name: name.to_string(),
+            game_type: game.to_string(),
+            max_players: max,
+        }
+    }
+
+    /// 房间里玩家的名字（按花名册顺序）
+    async fn room_players(state: &Arc<AppState>, player_id: &str) -> Option<Vec<String>> {
+        let conns = state.conns.read().await;
+        let room_id = conns.get(player_id)?.room_id.clone()?;
+        let rooms = state.rooms.read().await;
+        let room = rooms.get(&room_id)?;
+        Some(
+            room.players
+                .iter()
+                .map(|(_, n)| n.clone())
+                .collect::<Vec<_>>(),
+        )
+    }
+
+    async fn room_of(state: &Arc<AppState>, player_id: &str) -> Option<String> {
+        state.conns.read().await.get(player_id)?.room_id.clone()
+    }
+
+    /// 匹配进房会复用同游戏类型未满的公开房；没有则新建
+    #[tokio::test]
+    async fn join_game_reuses_open_room_of_same_type() {
+        let state = test_state();
+        join(&state, "p1", "Alice", "gomoku", Some(2)).await;
+        join(&state, "p2", "Bob", "gomoku", Some(2)).await;
+
+        let r1 = room_of(&state, "p1").await.unwrap();
+        let r2 = room_of(&state, "p2").await.unwrap();
+        assert_eq!(r1, r2, "同游戏类型的两个玩家应被分到同一房间");
+        let names = room_players(&state, "p1").await.unwrap();
+        assert_eq!(names, vec!["Alice", "Bob"], "花名册顺序 = 加入顺序（第一位是主机）");
+    }
+
+    /// 不同游戏类型各自分池（统一中间件的基本前提）
+    #[tokio::test]
+    async fn join_game_separates_game_types() {
+        let state = test_state();
+        join(&state, "p1", "Alice", "gomoku", Some(2)).await;
+        join(&state, "p2", "Cindy", "pose-snake-2", Some(4)).await;
+
+        let r1 = room_of(&state, "p1").await.unwrap();
+        let r2 = room_of(&state, "p2").await.unwrap();
+        assert_ne!(r1, r2, "不同 game_type 不应进同一房间");
+    }
+
+    /// 显式建房强制新房间（不匹配复用）
+    #[tokio::test]
+    async fn create_room_forces_new_room() {
+        let state = test_state();
+        join(&state, "p1", "Alice", "gomoku", Some(2)).await;
+        let first = room_of(&state, "p1").await.unwrap();
+        connect(&state, "p2").await;
+        join_room(&state, "p2", payload("Bob", "gomoku", Some(2)), None, true).await;
+        let second = room_of(&state, "p2").await.unwrap();
+        assert_ne!(first, second, "create_room 必须新建房间");
+    }
+
+    /// 房间满了就不再塞人
+    #[tokio::test]
+    async fn full_room_rejects_further_join() {
+        let state = test_state();
+        join(&state, "p1", "A", "gomoku", Some(2)).await;
+        join(&state, "p2", "B", "gomoku", Some(2)).await;
+        let room = room_of(&state, "p1").await.unwrap();
+        join(&state, "p3", "C", "gomoku", Some(2)).await;
+        let r3 = room_of(&state, "p3").await;
+        assert_ne!(r3, Some(room.clone()), "满员的房间不能再被加入");
+    }
+
+    /// 房间可见性：私密房不上墙，凭房间号仍可加入
+    #[tokio::test]
+    async fn private_room_hidden_from_list_but_joinable_by_id() {
+        let state = test_state();
+        join(&state, "p1", "A", "gomoku", Some(2)).await;
+        let room_id = room_of(&state, "p1").await.unwrap();
+        set_room_public(&state, "p1", false).await;
+
+        // 不上墙
+        {
+            let rooms = state.rooms.read().await;
+            let room = rooms.get(&room_id).unwrap();
+            assert!(!room.public, "房主设为私密后 room.public 应为 false");
+        }
+
+        // 凭房间号仍可加入
+        connect(&state, "p2").await;
+        join_room(
+            &state,
+            "p2",
+            payload("B", "gomoku", None),
+            Some(room_id.clone()),
+            false,
+        )
+        .await;
+        assert_eq!(
+            room_of(&state, "p2").await,
+            Some(room_id),
+            "私密房间凭房间号应可加入"
+        );
+    }
+
+    /// 匹配不得复用私密房间（否则"私密"形同虚设）
+    #[tokio::test]
+    async fn matchmaking_skips_private_rooms() {
+        let state = test_state();
+        join(&state, "p1", "A", "gomoku", Some(2)).await;
+        let private_room = room_of(&state, "p1").await.unwrap();
+        set_room_public(&state, "p1", false).await;
+
+        // 第二个玩家走匹配
+        join(&state, "p2", "B", "gomoku", Some(2)).await;
+        let r2 = room_of(&state, "p2").await.unwrap();
+        assert_ne!(r2, private_room, "匹配不应复用私密房间");
+    }
+
+    /// 离开后房间解散（无人时）；目录人数随之变化
+    #[tokio::test]
+    async fn leaving_dissolves_empty_room() {
+        let state = test_state();
+        join(&state, "p1", "A", "gomoku", Some(2)).await;
+        let room_id = room_of(&state, "p1").await.unwrap();
+
+        leave_room(&state, "p1").await;
+        assert!(room_of(&state, "p1").await.is_none(), "离开后不应再持有房间");
+        let rooms = state.rooms.read().await;
+        assert!(
+            !rooms.contains_key(&room_id),
+            "空房间应被解散（不留僵尸房间）"
+        );
+    }
+
+    /// 换房：先退旧房再进新房
+    #[tokio::test]
+    async fn joining_another_room_leaves_the_old_one() {
+        let state = test_state();
+        join(&state, "p1", "A", "gomoku", Some(2)).await;
+        let first = room_of(&state, "p1").await.unwrap();
+        connect(&state, "p2").await;
+        join_room(&state, "p2", payload("B", "gomoku", Some(2)), None, true).await;
+        let second = room_of(&state, "p2").await.unwrap();
+
+        join_room(&state, "p1", payload("A", "gomoku", Some(2)), None, false).await;
+        assert_ne!(
+            room_of(&state, "p1").await,
+            Some(first),
+            "换房后不应还挂在旧房间"
+        );
+        let _ = second;
+    }
+
+    /// 房间容量受目录登记的上限钳制（catalog 是容量的真相源）
+    #[tokio::test]
+    async fn room_capacity_capped_by_catalog() {
+        let state = test_state();
+        // gomoku 登记为 [1,2] → 容量 2；客户端请求 8 也不能超过
+        join(&state, "p1", "A", "gomoku", Some(8)).await;
+        let room_id = room_of(&state, "p1").await.unwrap();
+        let rooms = state.rooms.read().await;
+        let room = rooms.get(&room_id).unwrap();
+        assert_eq!(
+            room.max_players, 2,
+            "房间容量应被目录登记的上限钳制（gomoku = 2 人）"
+        );
+    }
+}

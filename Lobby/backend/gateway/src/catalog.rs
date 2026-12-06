@@ -816,3 +816,107 @@ pub async fn admin_list_handler(
     }
     J(serde_json::json!({ "ok": true, "games": list_for_review(&state.db) }))
 }
+
+// ============================================================================
+// 测试：目录层的一致性契约
+//
+// 这里的两个函数是「人数」的唯一真相源：展示文本从人数集合派生，
+// 集合缺失时从展示文本反推（作者只填了 "1-2" 没选气泡的兜底）。
+// 历史上这两者可以各说各话（Pose Cars 显示 1-2 实为单人），故固化成测试。
+// ============================================================================
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn counts_from_players_text() {
+        assert_eq!(derive_counts_from_players("1"), vec![1]);
+        assert_eq!(derive_counts_from_players("2人"), vec![2]);
+        assert_eq!(derive_counts_from_players("1-2"), vec![1, 2]);
+        assert_eq!(derive_counts_from_players("1-4"), vec![1, 2, 3, 4]);
+        assert_eq!(derive_counts_from_players("1/2/3"), vec![1, 2, 3]);
+        assert_eq!(derive_counts_from_players("1 - 2"), vec![1, 2]);
+        assert!(derive_counts_from_players("").is_empty());
+        assert!(derive_counts_from_players("abc").is_empty());
+    }
+
+    #[test]
+    fn players_display_derived_from_counts() {
+        assert_eq!(players_display_from_counts(&[1]), "1");
+        assert_eq!(players_display_from_counts(&[1, 2]), "1-2");
+        assert_eq!(players_display_from_counts(&[1, 2, 3, 4]), "1-4");
+        assert_eq!(players_display_from_counts(&[1, 3, 4]), "1/3/4");
+        assert_eq!(players_display_from_counts(&[]), "1");
+    }
+
+    /// 往返一致性：counts → 展示文本 → counts 必须还原
+    #[test]
+    fn counts_round_trip_through_display() {
+        for counts in [
+            vec![1],
+            vec![1, 2],
+            vec![1, 2, 3, 4],
+            vec![2, 3],
+        ] {
+            let text = players_display_from_counts(&counts);
+            assert_eq!(
+                derive_counts_from_players(&text),
+                counts,
+                "人数集合与展示文本必须互为逆运算（{counts:?} → \"{text}\"）"
+            );
+        }
+    }
+
+    /// 内置种子：player_counts 必须写入（漏写 → 房间容量塌成 1 人）
+    #[test]
+    fn builtin_seed_writes_player_counts() {
+        let path = std::env::temp_dir().join(format!(
+            "mygames-catalog-test-{}-{}.db",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let db = Db::open(path.to_str().unwrap()).expect("open db");
+        seed(&db);
+        let games = list_games(&db);
+        assert!(!games.is_empty(), "种子应写入内置游戏");
+
+        for g in &games {
+            assert!(
+                !g.player_counts.is_empty(),
+                "「{}」的 player_counts 为空 —— 房间容量会退化成 1 人",
+                g.id
+            );
+            assert!(
+                g.player_counts.iter().all(|c| (1..=8).contains(c)),
+                "「{}」的人数集合越界：{:?}",
+                g.id,
+                g.player_counts
+            );
+        }
+
+        // 联机作品的人数集合必须含 ≥2（否则 supports_room_join 应为 false）
+        for g in &games {
+            assert_eq!(
+                g.supports_room_join,
+                g.player_counts.iter().any(|c| *c >= 2),
+                "「{}」的 supports_room_join 与人数集合不一致",
+                g.id
+            );
+        }
+
+        // 展示文本必须与人数集合一致（不能各说各话）
+        for g in &games {
+            assert_eq!(
+                g.players,
+                players_display_from_counts(&g.player_counts),
+                "「{}」的展示文本与人数集合不一致",
+                g.id
+            );
+        }
+
+        let _ = std::fs::remove_file(&path);
+    }
+}
