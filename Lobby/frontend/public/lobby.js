@@ -1,6 +1,15 @@
 /*!
  * lobby.js — 零依赖大厅 SDK：Lobby.Game（协议层）+ Lobby.RoomSession（房间域）
  * 由 scripts/build-sdk.mjs 从 packages/game-sdk/src 生成，请勿手改。
+ *
+ * ⚠️ 安全须知（正式上架前必读）
+ * 本文件让游戏自己连接大厅的 WebSocket，而大厅 WS 目前不校验 Origin / 不校验令牌：
+ *   1) 任何站点都能连上大厅自建房间，把它当匿名公共中继；
+ *   2) 任何第三方页面都能用 iframe 嵌入你的游戏，借你的游戏（和你的大厅地址）
+ *      建立这些连接 —— "公网穿透"式的搭便车；
+ *   3) 大厅承载比赛 / 官方活动等高价值场景时，开放中继不可接受。
+ * 优先用 lobby-embed.js（连接由大厅持有，游戏不暴露大厅地址也无法自行开房）；
+ * 走本路线前请确认大厅已加固（Origin 白名单 / 连接限流 / 房间配额），或自建私有网关。
  */
 var LobbySDK = (function(exports) {
 	Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
@@ -734,6 +743,18 @@ var LobbySDK = (function(exports) {
 	* 用法（两行）：
 	*   <script src="https://<lobby-host>/lobby.js"><\/script>
 	*   <script>const lobby = new Lobby.Game({ gameId: 'my-game', lobbyUrl: 'https://<lobby-host>' })<\/script>
+	*
+	* ── 安全须知（正式上架前必读）────────────────────────────────────────
+	* 本路线让**游戏自己**连接大厅的 WebSocket 端点，而大厅的 WS 端点目前
+	* **不校验 Origin、也不校验令牌**。这意味着：
+	*   1) 任何站点都能连上大厅 WS、自建房间，把大厅当成匿名公共中继使用；
+	*   2) 任何第三方页面都能用 iframe 嵌入你的游戏页，借你的游戏（和你的大厅
+	*      地址）建立这些连接 —— 即"公网穿透"式的搭便车；
+	*   3) 大厅一旦承载比赛/官方活动这类高价值场景，开放中继是不可接受的。
+	* 因此：**优先用 lobby-embed.js**（游戏被大厅承载，连接由大厅持有，
+	* 游戏不暴露大厅地址，也无法自行开房）；走本路线前，先确认大厅已加固
+	* （Origin 白名单 / 连接限流 / 房间配额），或自行部署一套私有网关。
+	* ────────────────────────────────────────────────────────────────
 	*
 	* 两层能力：
 	*   Lobby.Game          协议层：直连 /ws，收发消息、拿身份、登记作品、报成绩

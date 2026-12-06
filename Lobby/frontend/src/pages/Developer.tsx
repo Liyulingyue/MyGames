@@ -12,10 +12,11 @@ import { parseMetaJson, metaTemplate } from './metaJson'
 
 /**
  * 零安装快速接入面板的可见开关。
- * 功能（lobby.js / lobby-embed.js 零依赖 SDK + 可复制片段）已就绪并经 E2E 验证，
- * 暂不在页面露出——待零安装接入成为主推路径时置 true 即可。
+ * 零依赖 SDK（lobby.js / lobby-embed.js）已是唯一协议实现并经 E2E 验证，
+ * 面板默认露出——开发者在这里选路线、复制片段、拿元数据 JSON。
+ * 默认路线：被大厅嵌入（lobby-embed.js），连接与房间由大厅持有。
  */
-const SHOW_QUICK_ACCESS = false
+const SHOW_QUICK_ACCESS = true
 
 const PALETTE: [string, string, string][] = [
   ['🔵 蓝', '#38bdf8', '#2563eb'],
@@ -44,8 +45,8 @@ export default function Developer() {
   const [copied, setCopied] = useState(false)
   // 注意：所有 useState 必须排在下面的 `if (!user) return` 之前（Hooks 规则）
   const [quickCopied, setQuickCopied] = useState<'meta' | 'snippet' | null>(null)
-  /** 接入路线：false = 独立站点（lobby.js）/ true = 被大厅嵌入（lobby-embed.js） */
-  const [embedRoute, setEmbedRoute] = useState(false)
+  /** 接入路线：true = 被大厅嵌入（lobby-embed.js，推荐）/ false = 独立站点（lobby.js） */
+  const [embedRoute, setEmbedRoute] = useState(true)
 
   // 登记表单
   const [jsonOpen, setJsonOpen] = useState(false)
@@ -620,8 +621,8 @@ export default function Developer() {
               <div className="flex gap-2 mb-2">
                 {(
                   [
-                    ['独立站点（自己开大厅连接）', 'snippet', 'lobby.js'],
                     ['被大厅嵌入（大厅管房间）', 'embed', 'lobby-embed.js'],
+                    ['独立站点（自己开大厅连接）', 'snippet', 'lobby.js'],
                   ] as const
                 ).map(([label, kind, file]) => (
                   <button
@@ -657,12 +658,23 @@ export default function Developer() {
                     <b className="text-gray-600">房间会话由大厅持有</b>——准备、开局、可见性都是大厅的事，
                     你只管对局消息（begin 开打 / action 对端输入 / state 主机快照）。
                     游戏不需要知道大厅地址，也不用自己实现房间逻辑。
+                    <span className="block mt-1 text-[#16a34a] font-extrabold">
+                      ✓ 推荐路线：连接由大厅持有，游戏不暴露大厅地址，也无法自行开房。
+                    </span>
                   </>
                 ) : (
                   <>
                     <b className="text-gray-600">lobby.js</b> 是零依赖单文件 SDK：直连大厅 WebSocket 拿身份、
                     进房/建房、收发输入与快照、上报成绩。纯 HTML 游戏也能用（无需 npm / 构建工具）。
                     {freshKey && '（把上面片段里的 dk_xxx 换成你刚生成的 Key 即可自动完成登记归属）'}
+                    <span className="block mt-2 px-2.5 py-2 rounded-xl border-2 border-[var(--bad)] bg-[#fee2e2] text-[var(--bad)] font-extrabold">
+                      ⚠️ 安全须知：这条路线让游戏自己连接大厅的 WebSocket，而大厅 WS 目前不校验
+                      Origin / 不校验令牌 —— 任何站点都能连上大厅自建房间（把它当匿名公共中继），
+                      任何第三方页面也能用 iframe 嵌入你的游戏来「搭便车」建立这些连接。
+                      <b className="block mt-1">正式上架前请确认大厅已加固（Origin 白名单 / 连接限流 /
+                        房间配额），或自行部署一套私有网关。</b>
+                      不确定就用被大厅嵌入那条（lobby-embed.js）。
+                    </span>
                   </>
                 )}
               </p>

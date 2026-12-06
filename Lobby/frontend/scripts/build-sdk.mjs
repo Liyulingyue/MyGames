@@ -19,8 +19,25 @@ import { fileURLToPath } from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
-const banner = (name, desc) =>
-  `/*!\n * ${name} — ${desc}\n * 由 scripts/build-sdk.mjs 从 packages/game-sdk/src 生成，请勿手改。\n */\n`
+const banner = (name, desc, extra = '') =>
+  `/*!\n * ${name} — ${desc}\n * 由 scripts/build-sdk.mjs 从 packages/game-sdk/src 生成，请勿手改。\n${extra} */\n`
+
+/** 对外文件头部的安全须知（第一屏可见，开发者打开就能看到） */
+const LOBBY_SECURITY_NOTICE = ` *
+ * ⚠️ 安全须知（正式上架前必读）
+ * 本文件让游戏自己连接大厅的 WebSocket，而大厅 WS 目前不校验 Origin / 不校验令牌：
+ *   1) 任何站点都能连上大厅自建房间，把它当匿名公共中继；
+ *   2) 任何第三方页面都能用 iframe 嵌入你的游戏，借你的游戏（和你的大厅地址）
+ *      建立这些连接 —— "公网穿透"式的搭便车；
+ *   3) 大厅承载比赛 / 官方活动等高价值场景时，开放中继不可接受。
+ * 优先用 lobby-embed.js（连接由大厅持有，游戏不暴露大厅地址也无法自行开房）；
+ * 走本路线前请确认大厅已加固（Origin 白名单 / 连接限流 / 房间配额），或自建私有网关。
+`
+
+const EMBED_NOTICE = ` *
+ * ✓ 推荐路线：游戏被大厅 iframe 承载，房间会话与连接都由大厅持有，
+ *   游戏只处理对局消息（begin / action / state / resign）。
+`
 
 async function bundle({ input, outfile, format, name, external = [], header = '' }) {
   const build = await rolldown({ input: resolve(root, input), external })
@@ -42,7 +59,11 @@ results.push([
     outfile: 'public/lobby.js',
     format: 'iife',
     name: 'LobbySDK',
-    header: banner('lobby.js', '零依赖大厅 SDK：Lobby.Game（协议层）+ Lobby.RoomSession（房间域）'),
+    header: banner(
+      'lobby.js',
+      '零依赖大厅 SDK：Lobby.Game（协议层）+ Lobby.RoomSession（房间域）',
+      LOBBY_SECURITY_NOTICE,
+    ),
   }),
 ])
 
@@ -53,7 +74,11 @@ results.push([
     outfile: 'public/lobby-embed.js',
     format: 'iife',
     name: 'LobbyEmbedSDK',
-    header: banner('lobby-embed.js', '被大厅 iframe 承载时的接入脚本（postMessage 通道，含房间消息）'),
+    header: banner(
+      'lobby-embed.js',
+      '被大厅 iframe 承载时的接入脚本（postMessage 通道，含房间消息）',
+      EMBED_NOTICE,
+    ),
   }),
 ])
 
