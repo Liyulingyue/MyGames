@@ -254,15 +254,16 @@ export default function AdminReview() {
           </h2>
           <div className="glass-card rounded-3xl p-6 border-l-4 border-l-[var(--bad)]">
             <p className="font-extrabold text-gray-900 mb-3 flex items-center gap-2">
-              <span>🛡️</span> WS 端点的加固手段已就位，**但缺省全部关闭**
+              <span>🛡️</span> WS 准入类加固缺省关闭；卫生类加固缺省已开
             </p>
             <p className="text-sm text-gray-700 leading-relaxed font-medium">
               大厅的 <code className="bg-gray-100 px-1.5 py-0.5 rounded font-mono text-xs">/ws</code>{' '}
-              仍默认对任何来源开放连接。加固能力已实现并开关化，
-              <strong>缺省值 = 加固前的现状</strong>，需要管理员显式打开：
+              目前仍默认对任何来源开放连接。加固能力已实现并开关化，
+              缺省分两类——<strong>准入类（关）</strong>开启会改变"谁能连上大厅"，
+              属策略变更；<strong>卫生类（开）</strong>修的是缺陷，只收敛垃圾数据。
             </p>
             <div className="mt-3 px-4 py-3 rounded-2xl border-2 border-[var(--ink)] bg-[var(--paper)]">
-              <p className="text-xs font-extrabold text-gray-700 mb-2">可用开关（后端 .env）</p>
+              <p className="text-xs font-extrabold text-gray-700 mb-2">准入类开关（缺省关闭，后端 .env）</p>
               <ul className="text-xs text-gray-600 font-medium space-y-1 list-disc list-inside">
                 <li>
                   <code className="bg-gray-100 px-1 rounded font-mono">WS_REQUIRE_ORIGIN=1</code>{' '}
@@ -280,13 +281,16 @@ export default function AdminReview() {
                   <code className="bg-gray-100 px-1 rounded font-mono">WS_MAX_ROOMS_PER_IP</code>{' '}
                   —— 每 IP 的并发连接数 / 同时房间数上限
                 </li>
-                <li>
-                  <code className="bg-gray-100 px-1 rounded font-mono">WS_ROOM_TTL_SECONDS</code>{' '}
-                  —— 无活动房间自动回收（默认 1800 秒）
-                </li>
+              </ul>
+              <p className="text-xs font-extrabold text-gray-700 mb-2 mt-3">卫生类开关（缺省已开）</p>
+              <ul className="text-xs text-gray-600 font-medium space-y-1 list-disc list-inside">
                 <li>
                   <code className="bg-gray-100 px-1 rounded font-mono">WS_REQUIRE_REGISTERED_GAME=1</code>{' '}
-                  —— 只允许「已登记且支持联机」的作品开房（缺省已开，堵垃圾房间）
+                  —— 只允许「已登记且支持联机」的作品开房（堵垃圾房间）
+                </li>
+                <li>
+                  <code className="bg-gray-100 px-1 rounded font-mono">WS_ROOM_TTL_SECONDS=1800</code>{' '}
+                  —— 无活动房间自动回收（客户端会收到 room_expired 并回大厅）
                 </li>
               </ul>
             </div>

@@ -15,16 +15,21 @@
 分两层看：Origin 只防浏览器寄生（恶意服务器可伪造 Origin），防直连需要令牌。
 
 > **2025-12 已完成 A1 / A2 / A3 / A4 / A6**（A5 令牌鉴权已实现但默认关闭）。
-> 全部开关化，缺省值 = 加固前的现状；详见 `backend/.env.example` 与 README「部署配置」。
-
-| # | 项 | 成本 | 状态 |
-|---|---|---|---|
-| A1 | **目录校验**：`create_room` / `join_game` 校验 `game_type` 存在于目录且 `supports_room_join=1` | 半小时 | ✅ 已做（`WS_REQUIRE_REGISTERED_GAME`，缺省 1） |
-| A2 | **房间 TTL**：无活动房间 N 分钟自动回收 | 半小时 | ✅ 已做（`WS_ROOM_TTL_SECONDS`，缺省 1800；回收时通知成员 `room_expired`） |
-| A3 | 每 IP 配额：并发连接数 / 同时房间数 | 半天 | ✅ 已做（`WS_MAX_CONNS_PER_IP` / `WS_MAX_ROOMS_PER_IP`，缺省 0=不限；房间数按**不同房间**计，同 NAT 两人同房算 1 间） |
-| A4 | Origin 白名单：自动从登记作品的 `url` 推导 origin + `.env` 补充 | 半天 | ✅ 已做（`WS_REQUIRE_ORIGIN`，缺省 0=不校验） |
-| A5 | 令牌鉴权：WS 握手带 token（query 或 `Sec-WebSocket-Protocol`） | 一天 | ✅ 已做（`WS_REQUIRE_AUTH`，缺省 0=不强制；**日志须脱敏**） |
-| A6 | `.env` 开关化：`WS_ALLOWED_ORIGINS` / `WS_MAX_CONNS_PER_IP` / `WS_MAX_ROOMS_PER_IP` / `WS_ROOM_TTL_SECONDS` / `WS_REQUIRE_REGISTERED_GAME` / `WS_REQUIRE_AUTH`，默认值 = 现状 | 随 A1–A5 | ✅ 已做 |
+> 全部开关化；详见 `backend/.env.example` 与 README「部署配置」。
+>
+> 缺省分两类：
+> - **卫生类（缺省开）**：A1 目录闸门、A2 房间 TTL —— 修的是缺陷，只收敛垃圾数据；
+> - **准入类（缺省关）**：A3 配额、A4 Origin、A5 令牌 —— 开启会改变"谁能连上大厅"，
+>   属策略变更，由部署方按需打开。
+>
+> | # | 项 | 成本 | 状态 |
+> |---|---|---|---|
+> | A1 | **目录校验**：`create_room` / `join_game` 校验 `game_type` 存在于目录且 `supports_room_join=1` | 半小时 | ✅ 已做（`WS_REQUIRE_REGISTERED_GAME`，**缺省 1**） |
+> | A2 | **房间 TTL**：无活动房间 N 分钟自动回收 | 半小时 | ✅ 已做（`WS_ROOM_TTL_SECONDS`，**缺省 1800**；回收时通知成员 `room_expired`） |
+> | A3 | 每 IP 配额：并发连接数 / 同时房间数 | 半天 | ✅ 已做（`WS_MAX_CONNS_PER_IP` / `WS_MAX_ROOMS_PER_IP`，缺省 0=不限；房间数按**不同房间**计，同 NAT 两人同房算 1 间） |
+> | A4 | Origin 白名单：自动从登记作品的 `url` 推导 origin + `.env` 补充 | 半天 | ✅ 已做（`WS_REQUIRE_ORIGIN`，缺省 0=不校验） |
+> | A5 | 令牌鉴权：WS 握手带 token（query 或 `Sec-WebSocket-Protocol`） | 一天 | ✅ 已做（`WS_REQUIRE_AUTH`，缺省 0=不强制；**日志须脱敏**） |
+> | A6 | `.env` 开关化：`WS_ALLOWED_ORIGINS` / `WS_MAX_CONNS_PER_IP` / `WS_MAX_ROOMS_PER_IP` / `WS_ROOM_TTL_SECONDS` / `WS_REQUIRE_REGISTERED_GAME` / `WS_REQUIRE_AUTH` | 随 A1–A5 | ✅ 已做 |
 
 ## A7. 跨源身份断链（2025-12 修）
 

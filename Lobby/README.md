@@ -432,13 +432,13 @@ ImageBitmap 0.083（迟钝/冻结）→ video 元素 0.138 → **VideoFrame 0.28
 
 ## 部署配置（WS 加固开关）
 
-平台加固项全部开关化，**缺省值 = 加固前的现状**，每个开关独立、可单独回退。
-完整清单见 `backend/.env.example`，此处只列要点：
+平台加固项全部开关化，每项独立、可单独回退。完整清单见 `backend/.env.example`，
+此处只列要点。**注意分两类，缺省策略不同**：
+
+**① 准入类（缺省关闭）** —— 开启会改变"谁能连上大厅"，属策略变更，由部署方按需打开：
 
 | 变量 | 缺省 | 作用 |
 |---|---|---|
-| `WS_REQUIRE_REGISTERED_GAME` | `1` | 只允许「已登记且支持联机」的作品开房（堵垃圾房间） |
-| `WS_ROOM_TTL_SECONDS` | `1800` | 无活动房间自动回收（0 = 不回收） |
 | `WS_REQUIRE_ORIGIN` | `0` | WS 握手校验来源；放行同源 + 已登记作品的 origin |
 | `WS_ALLOWED_ORIGINS` | 空 | 手工补充允许的 origin（自建站点用） |
 | `WS_REQUIRE_AUTH` | `0` | WS 必须带有效会话令牌（`?token=`）；**日志须脱敏** |
@@ -446,9 +446,20 @@ ImageBitmap 0.083（迟钝/冻结）→ video 元素 0.138 → **VideoFrame 0.28
 | `WS_MAX_ROOMS_PER_IP` | `0` | 单 IP 同时参与的**房间数**上限（同 NAT 两人同房算 1 间） |
 | `TRUST_FORWARDED_FOR` | `0` | 反代后信任 `X-Forwarded-For` 取真实 IP |
 
+**② 卫生类（缺省开启）** —— 修的是缺陷不是策略，开启只收敛垃圾数据；置 0 可退回旧行为：
+
+| 变量 | 缺省 | 作用 |
+|---|---|---|
+| `WS_REQUIRE_REGISTERED_GAME` | `1` | 只允许「已登记且支持联机」的作品开房（堵垃圾房间） |
+| `WS_ROOM_TTL_SECONDS` | `1800` | 无活动房间自动回收（0 = 不回收） |
+
 > **对外发布前**：至少把 `WS_REQUIRE_ORIGIN=1` 打开；
 > 承载高价值活动时再开 `WS_REQUIRE_AUTH=1`（游客将无法联机，需评估）。
 > 开 `WS_REQUIRE_AUTH` 后**必须在网关/反代的 access log 里脱敏 `?token=`**。
+>
+> **已在生效的两项**：目录闸门与房间 TTL 意味着——
+> 未登记或单机的作品开不了房；开着页面不操作的房间 30 分钟后会被回收
+> （客户端会收到 `room_expired` 并回大厅）。
 
 **待办**
 
