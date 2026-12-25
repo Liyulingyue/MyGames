@@ -33,8 +33,17 @@ function qs(name: string): string | null {
   }
 }
 
-function readToken(): string | null {
+/**
+ * 读取大厅会话令牌——**仅同源时读**。
+ *
+ * 跨源部署时，localStorage 属于游戏自己的站点，里面的同名 key 不是大厅的
+ * 会话令牌（可能是别的用途的东西，误发即泄露）。跨源接入方应显式传 token。
+ */
+function readToken(lobbyBase: string): string | null {
   try {
+    // 同源判断：大厅 origin 与当前页面 origin 相同才算同一个存储桶
+    const lo = new URL(lobbyBase).origin
+    if (lo !== location.origin) return null
     return localStorage.getItem(TOKEN_KEY)
   } catch {
     return null
@@ -56,6 +65,13 @@ export interface GameOptions {
   lobbyUrl?: string
   /** 开发者 Key（登记游戏用，登记归属靠它） */
   devKey?: string
+  /**
+   * 大厅会话令牌（跨源接入方提供；同源时自动从 localStorage 读）。
+   *
+   * 跨源时**不能**指望 localStorage——那是游戏站点的存储桶，
+   * 不是大厅的。接入方若需代表登录用户上报成绩/登记作品，须显式传入。
+   */
+  token?: string
   /** 默认 true：构造即连接 */
   autoConnect?: boolean
   /** 断线是否自动重连（默认 true） */
@@ -73,6 +89,8 @@ export class Game {
   readonly playerName: string
   readonly lobbyUrl: string
   readonly devKey: string | null
+  /** 会话令牌（显式传入或同源时自动读取） */
+  readonly token: string | null
 
   /** 进房后有值 */
   playerId: string | null = null
@@ -86,6 +104,7 @@ export class Game {
     this.playerName = opts.playerName || qs('player') || makeGuestName()
     this.devKey = opts.devKey || null
     this.lobbyUrl = resolveBaseUrl(opts.lobbyUrl)
+    this.token = opts.token || readToken(this.lobbyUrl)
     this.client = new LobbyClient({
       url: wsUrlForLobby(this.lobbyUrl),
       rejoin: opts.reconnect !== false,
@@ -183,9 +202,8 @@ export class Game {
   /** 登记游戏（免填表）：用开发者 Key 或登录令牌完成归属 */
   registerGame(meta: Record<string, any> = {}): Promise<any> {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-    const token = readToken()
     if (this.devKey) headers['X-Dev-Key'] = this.devKey
-    else if (token) headers['Authorization'] = 'Bearer ' + token
+    else if (this.token) headers['Authorization'] = 'Bearer ' + this.token
     return fetch(`${this.lobbyUrl}/api/games/submit`, {
       method: 'POST',
       headers,
@@ -209,6 +227,7 @@ export class Game {
     return reportScore(this.gameId, score, {
       baseUrl: this.lobbyUrl,
       playerName: this.playerName,
+      token: this.token,
     })
   }
 

@@ -11,9 +11,29 @@
 		const w = window;
 		if (w.parent === w) return;
 		const parentWin = w.parent;
+		/**
+		* 大厅 origin——**钉死**后只信这个来源。
+		*
+		* 为什么要钉：嵌入通道的载荷（身份、房间、成绩）是有价值的，
+		* 而 postMessage 本身不校验来源。若放任任何来源，第三方页面把自己
+		* 的页面 iframe 套进游戏，就能伪造 lobby:room / lobby:begin / 成绩。
+		*
+		* 钉死流程：只接受「父窗口」发来的消息（ev.source 必须是 parent），
+		* 并从第一条消息的 lobby_url（大厅自报地址）确定 origin，此后只认它。
+		* 大厅没给 lobby_url 时，退化为钉住首个来源 origin。
+		*/
+		let pinnedOrigin = null;
+		/** 从 URL 取 origin（取不到返回 null） */
+		function originOf(url) {
+			try {
+				return new URL(url).origin;
+			} catch {
+				return null;
+			}
+		}
 		const post = (msg) => {
 			try {
-				parentWin.postMessage(msg, "*");
+				parentWin.postMessage(msg, pinnedOrigin ?? "*");
 			} catch {}
 		};
 		const player = {
@@ -34,9 +54,19 @@
 			});
 		};
 		w.addEventListener("message", (ev) => {
+			if (ev.source !== parentWin) return;
+			if (pinnedOrigin && ev.origin !== pinnedOrigin) return;
 			const d = ev.data || {};
 			switch (d.type) {
 				case "lobby:hello":
+					if (d.lobby_url) {
+						const o = originOf(String(d.lobby_url));
+						if (o) {
+							if (pinnedOrigin && o !== pinnedOrigin) return;
+							pinnedOrigin = o;
+						}
+					}
+					if (!pinnedOrigin) pinnedOrigin = ev.origin || null;
 					player.name = d.player_name || null;
 					player.gameId = d.game_id || null;
 					if (d.lobby_url) lobbyOrigin = String(d.lobby_url).replace(/\/+$/, "");

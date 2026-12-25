@@ -265,6 +265,68 @@ pub fn get_max_players(db: &Db, game_type: &str) -> Option<i64> {
     counts.iter().max().copied().filter(|m| *m >= 2)
 }
 
+/// 目录闸门（A1）：该 game_type 是否允许开房/匹配。
+///
+/// 规则：**已登记** + **支持联机** + **未下架**。
+/// - 未登记 → 不是平台作品，不该在平台上占房间（垃圾房间的来源）；
+/// - supports_room_join=0 → 单机作品，本来就没有多人局；
+/// - 已下架/被驳回/已删除 → 不该继续开房。
+///
+/// 注意 `join_room`（凭房间号加入）走的是**已有房间**，不由本函数判定——
+/// 房间存在即说明它当初过闸。
+pub fn room_join_allowed(db: &Db, game_type: &str) -> bool {
+    let conn = db.0.lock().unwrap();
+    conn.query_row(
+        "SELECT supports_room_join FROM games
+         WHERE id = ?1 AND status IN ('approved', 'pending')",
+        rusqlite::params![game_type],
+        |r| r.get::<_, i64>(0),
+    )
+    .map(|v| v != 0)
+    .unwrap_or(false)
+}
+
+/// 已登记作品的 origin 集合（A4 的自动推导来源）。
+///
+/// 从 `games.url` 取 origin：外接作品是完整 URL，内置作品是站内路径
+/// （`/games/xxx`），后者没有 origin，忽略即可。
+pub fn registered_origins(db: &Db) -> Vec<String> {
+    let conn = db.0.lock().unwrap();
+    let mut stmt = match conn
+        .prepare("SELECT url FROM games WHERE url IS NOT NULL AND url != ''")
+    {
+        Ok(s) => s,
+        Err(_) => return Vec::new(),
+    };
+    let urls: Vec<String> = stmt
+        .query_map([], |r| r.get::<_, String>(0))
+        .and_then(|rows| rows.collect::<Result<Vec<_>, _>>())
+        .unwrap_or_default();
+    drop(stmt);
+    drop(conn);
+
+    let mut out: Vec<String> = Vec::new();
+    for u in urls {
+        if let Some(o) = origin_of(&u) {
+            if !out.contains(&o) {
+                out.push(o);
+            }
+        }
+    }
+    out
+}
+
+/// 取 URL 的 origin（scheme://host[:port]）。不是绝对 URL 返回 None。
+pub fn origin_of(url: &str) -> Option<String> {
+    let rest = url.split_once("://")?.1;
+    let host_port = rest.split(['/', '?', '#']).next()?;
+    if host_port.is_empty() {
+        return None;
+    }
+    let scheme = url.split("://").next()?.to_string();
+    Some(format!("{scheme}://{host_port}"))
+}
+
 /// POST /api/games/submit 请求体：外部游戏自助登记
 #[derive(Debug, Deserialize)]
 pub struct SubmitPayload {

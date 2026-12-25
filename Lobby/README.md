@@ -427,6 +427,28 @@ ImageBitmap 0.083（迟钝/冻结）→ video 元素 0.138 → **VideoFrame 0.28
 - [x] 体感管线：MediaPipe Worker 化（GPU delegate，推理零主线程阻塞）+ VideoFrame 原生帧
 - [x] 对局沉浸：GameDock（Header 退场 → 小球回弹入场）+ 镜头俯角可调（↑↓）
 - [x] 亮色 Neo-Brutalism 设计系统（游戏墙 / 房间大厅 / 审核台 / 作品台）
+- [x] **WS 端点加固**（全部开关化，缺省 = 现状）：目录闸门（垃圾房间）· 房间 TTL（僵尸房间）· Origin 白名单 · 令牌鉴权 · 每 IP 配额
+- [x] **跨源身份断链修复**：跨源不再误读 localStorage 当会话令牌；成绩/登记归属正确；提示跨源可达
+
+## 部署配置（WS 加固开关）
+
+平台加固项全部开关化，**缺省值 = 加固前的现状**，每个开关独立、可单独回退。
+完整清单见 `backend/.env.example`，此处只列要点：
+
+| 变量 | 缺省 | 作用 |
+|---|---|---|
+| `WS_REQUIRE_REGISTERED_GAME` | `1` | 只允许「已登记且支持联机」的作品开房（堵垃圾房间） |
+| `WS_ROOM_TTL_SECONDS` | `1800` | 无活动房间自动回收（0 = 不回收） |
+| `WS_REQUIRE_ORIGIN` | `0` | WS 握手校验来源；放行同源 + 已登记作品的 origin |
+| `WS_ALLOWED_ORIGINS` | 空 | 手工补充允许的 origin（自建站点用） |
+| `WS_REQUIRE_AUTH` | `0` | WS 必须带有效会话令牌（`?token=`）；**日志须脱敏** |
+| `WS_MAX_CONNS_PER_IP` | `0` | 单 IP 并发连接上限（0 = 不限） |
+| `WS_MAX_ROOMS_PER_IP` | `0` | 单 IP 同时参与的**房间数**上限（同 NAT 两人同房算 1 间） |
+| `TRUST_FORWARDED_FOR` | `0` | 反代后信任 `X-Forwarded-For` 取真实 IP |
+
+> **对外发布前**：至少把 `WS_REQUIRE_ORIGIN=1` 打开；
+> 承载高价值活动时再开 `WS_REQUIRE_AUTH=1`（游客将无法联机，需评估）。
+> 开 `WS_REQUIRE_AUTH` 后**必须在网关/反代的 access log 里脱敏 `?token=`**。
 
 **待办**
 

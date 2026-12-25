@@ -14,6 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { GameDock, Layout, RoomLobbyPanel } from '../../components'
 import { useGameStore } from '../../store/gameStore'
+import { useAuthStore } from '../../store/authStore'
 import { useCatalog, useGame } from '../../games/catalog'
 import { useRoomSession } from '../../games/kit'
 import { lobbyUrl, pushLobbyNotice } from '../../../packages/game-sdk/src/index'
@@ -87,6 +88,10 @@ export default function ExternalGameHost() {
   const [handshook, setHandshook] = useState(false)
   const [scoreRelayed, setScoreRelayed] = useState<number | null>(null)
   const playerName = useGameStore((s) => s.playerName)
+  // 会话令牌：成绩回传要带上它，登录玩家的成绩才能归属到账号
+  // （否则服务端按游客处理，同人同游戏的"只留最好成绩"也就失效）。
+  const token = useAuthStore((s) => s.token)
+  const user = useAuthStore((s) => s.user)
 
   // 目录加载：直接访问本路由（深链/刷新）时 store 还是空的，不加载会永远停在"加载中"
   useEffect(() => {
@@ -194,6 +199,14 @@ export default function ExternalGameHost() {
     const onMessage = (e: MessageEvent) => {
       // 只信任我们自己 iframe 发来的消息
       if (e.source !== iframeRef.current?.contentWindow) return
+      // 且必须是登记的 origin（防 iframe 内部导航到别处后仍被当作游戏）
+      if (game?.url) {
+        try {
+          if (e.origin !== new URL(game.url).origin) return
+        } catch {
+          return
+        }
+      }
       const msg = e.data as GameMessage
       if (!msg || typeof msg !== 'object') return
 
@@ -206,8 +219,18 @@ export default function ExternalGameHost() {
         case 'lobby:score':
           fetch('/api/scores', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ game_type: id, player_name: playerName, score: msg.score }),
+            headers: {
+              'Content-Type': 'application/json',
+              // 带会话令牌 → 服务端把成绩关联到账号（UPSERT 只留最好成绩）；
+              // 不带则落进游客分支，登录玩家的成绩就断了链。
+              ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            },
+            // 登录用户用账号名上报（游客才用临时名）
+            body: JSON.stringify({
+              game_type: id,
+              player_name: user?.username ?? playerName,
+              score: msg.score,
+            }),
           })
             .then((r) => r.json())
             .then((d) => setScoreRelayed(d.rank ?? null))
@@ -229,7 +252,7 @@ export default function ExternalGameHost() {
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [game?.url, id, playerName, postHello, sendAction, sendState])
+  }, [game?.url, id, playerName, postHello, sendAction, sendState, token, user?.username])
 
   /** 退房回大厅（组队是平台域的事；本页必须整页跳转——不带 COEP） */
   const leaveToLobby = useCallback(() => {

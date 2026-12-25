@@ -254,17 +254,48 @@ export default function AdminReview() {
           </h2>
           <div className="glass-card rounded-3xl p-6 border-l-4 border-l-[var(--bad)]">
             <p className="font-extrabold text-gray-900 mb-3 flex items-center gap-2">
-              <span>🛡️</span> WebSocket 端点当前不鉴权（Origin 与令牌都不校验）
+              <span>🛡️</span> WS 端点的加固手段已就位，**但缺省全部关闭**
             </p>
             <p className="text-sm text-gray-700 leading-relaxed font-medium">
               大厅的 <code className="bg-gray-100 px-1.5 py-0.5 rounded font-mono text-xs">/ws</code>{' '}
-              对任何来源开放连接。因此：
+              仍默认对任何来源开放连接。加固能力已实现并开关化，
+              <strong>缺省值 = 加固前的现状</strong>，需要管理员显式打开：
             </p>
+            <div className="mt-3 px-4 py-3 rounded-2xl border-2 border-[var(--ink)] bg-[var(--paper)]">
+              <p className="text-xs font-extrabold text-gray-700 mb-2">可用开关（后端 .env）</p>
+              <ul className="text-xs text-gray-600 font-medium space-y-1 list-disc list-inside">
+                <li>
+                  <code className="bg-gray-100 px-1 rounded font-mono">WS_REQUIRE_ORIGIN=1</code>{' '}
+                  —— Origin 白名单：只放行同源 + 已登记作品的 origin +{' '}
+                  <code className="bg-gray-100 px-1 rounded font-mono">WS_ALLOWED_ORIGINS</code>。
+                  挡掉「别人的网站在你页面里偷偷连你 WS」
+                </li>
+                <li>
+                  <code className="bg-gray-100 px-1 rounded font-mono">WS_REQUIRE_AUTH=1</code>{' '}
+                  —— 握手必须带有效会话令牌。挡直连攻击者；代价是游客无法联机，
+                  且<strong>必须在 access log 里脱敏 ?token=</strong>
+                </li>
+                <li>
+                  <code className="bg-gray-100 px-1 rounded font-mono">WS_MAX_CONNS_PER_IP</code> /{' '}
+                  <code className="bg-gray-100 px-1 rounded font-mono">WS_MAX_ROOMS_PER_IP</code>{' '}
+                  —— 每 IP 的并发连接数 / 同时房间数上限
+                </li>
+                <li>
+                  <code className="bg-gray-100 px-1 rounded font-mono">WS_ROOM_TTL_SECONDS</code>{' '}
+                  —— 无活动房间自动回收（默认 1800 秒）
+                </li>
+                <li>
+                  <code className="bg-gray-100 px-1 rounded font-mono">WS_REQUIRE_REGISTERED_GAME=1</code>{' '}
+                  —— 只允许「已登记且支持联机」的作品开房（缺省已开，堵垃圾房间）
+                </li>
+              </ul>
+            </div>
             <ul className="mt-3 space-y-2 text-sm text-gray-700 font-medium">
               <li className="flex gap-2">
                 <span className="text-[var(--bad)] font-extrabold flex-shrink-0">①</span>
                 <span>
-                  任何站点都能连上大厅 WS、自建房间，把大厅当成<strong>匿名公共中继</strong>；
+                  未开 Origin 校验时，任何站点都能连上大厅 WS、自建房间，把大厅当成
+                  <strong>匿名公共中继</strong>；
                 </span>
               </li>
               <li className="flex gap-2">
@@ -281,21 +312,6 @@ export default function AdminReview() {
                 </span>
               </li>
             </ul>
-            <div className="mt-4 px-4 py-3 rounded-2xl border-2 border-[var(--ink)] bg-[var(--paper)]">
-              <p className="text-xs font-extrabold text-gray-700 mb-2">缓解与加固（按成本排序）</p>
-              <ol className="text-xs text-gray-600 font-medium space-y-1 list-decimal list-inside">
-                <li>
-                  <strong>Origin 白名单</strong> —— 只允许平台自身域名与已登记作品的域名建连；
-                  挡掉「别人的网站在你页面里偷偷连你 WS」
-                </li>
-                <li>
-                  <strong>连接级限流</strong> —— 每 IP 的并发连接数 / 建房速率上限，挡滥用
-                </li>
-                <li>
-                  <strong>房间配额</strong> —— 仅「官方」作品可开公开房，或限制单 IP 房间数
-                </li>
-              </ol>
-            </div>
             <p className="mt-4 text-xs text-gray-500 font-medium leading-relaxed">
               当前对外分发策略：<strong>只给开发者 lobby-embed.js</strong>（连接与房间均由大厅持有，
               游戏不暴露大厅地址、也无法自行开房）；独立的 <code className="bg-gray-100 px-1 rounded font-mono">lobby.js</code>{' '}

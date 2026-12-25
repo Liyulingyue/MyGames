@@ -9,19 +9,38 @@
 ## A. 平台安全加固（WS 端点当前不鉴权）
 
 **现状**：`/ws` 不校验 Origin、不校验令牌。任何站点可连上建房（匿名公共中继），
-任何第三方页面可 iframe 嵌入已上架游戏来"搭便车"。房间级隔离是硬边界，
+任何第三方页面可 iframe 嵌入已上架的游戏来"搭便车"。房间级隔离是硬边界，
 所以滥用上限是"开一堆房 + 自己房内发消息"，**不能横向攻击**（实测跨房不通）。
 
 分两层看：Origin 只防浏览器寄生（恶意服务器可伪造 Origin），防直连需要令牌。
 
-| # | 项 | 成本 | 备注 |
+> **2025-12 已完成 A1 / A2 / A3 / A4 / A6**（A5 令牌鉴权已实现但默认关闭）。
+> 全部开关化，缺省值 = 加固前的现状；详见 `backend/.env.example` 与 README「部署配置」。
+
+| # | 项 | 成本 | 状态 |
 |---|---|---|---|
-| A1 | **目录校验**：`create_room` / `join_game` 校验 `game_type` 存在于目录且 `supports_room_join=1` | 半小时 | **优先做** —— 当前任何类型都能建房，垃圾房间会出现在大厅列表。这是缺陷不是策略问题 |
-| A2 | **房间 TTL**：无活动房间 N 分钟自动回收 | 半小时 | **优先做** —— 客户端不再操作但不关页面 → 房间长期挂着 |
-| A3 | 每 IP 配额：并发连接数 / 同时房间数 | 半天 | 游客紧、登录用户松 |
-| A4 | Origin 白名单：自动从登记作品的 `url` 推导 origin + `.env` 补充 | 半天 | 手填 `.env` 会误伤独立站点游戏，自动推导更靠谱 |
-| A5 | 令牌鉴权：WS 握手带 token（query 或 `Sec-WebSocket-Protocol`） | 一天 | 唯一能挡直连攻击者的手段；浏览器 WS 不能自定义 header，token 会进日志（需脱敏） |
-| A6 | `.env` 开关化：`WS_ALLOWED_ORIGINS` / `WS_MAX_CONNS_PER_IP` / `WS_MAX_ROOMS_PER_IP` / `WS_ROOM_TTL_SECONDS` / `WS_REQUIRE_REGISTERED_GAME` / `WS_REQUIRE_AUTH`，默认值 = 现状 | 随 A1–A5 | 不改变任何现有行为，部署方按需打开 |
+| A1 | **目录校验**：`create_room` / `join_game` 校验 `game_type` 存在于目录且 `supports_room_join=1` | 半小时 | ✅ 已做（`WS_REQUIRE_REGISTERED_GAME`，缺省 1） |
+| A2 | **房间 TTL**：无活动房间 N 分钟自动回收 | 半小时 | ✅ 已做（`WS_ROOM_TTL_SECONDS`，缺省 1800；回收时通知成员 `room_expired`） |
+| A3 | 每 IP 配额：并发连接数 / 同时房间数 | 半天 | ✅ 已做（`WS_MAX_CONNS_PER_IP` / `WS_MAX_ROOMS_PER_IP`，缺省 0=不限；房间数按**不同房间**计，同 NAT 两人同房算 1 间） |
+| A4 | Origin 白名单：自动从登记作品的 `url` 推导 origin + `.env` 补充 | 半天 | ✅ 已做（`WS_REQUIRE_ORIGIN`，缺省 0=不校验） |
+| A5 | 令牌鉴权：WS 握手带 token（query 或 `Sec-WebSocket-Protocol`） | 一天 | ✅ 已做（`WS_REQUIRE_AUTH`，缺省 0=不强制；**日志须脱敏**） |
+| A6 | `.env` 开关化：`WS_ALLOWED_ORIGINS` / `WS_MAX_CONNS_PER_IP` / `WS_MAX_ROOMS_PER_IP` / `WS_ROOM_TTL_SECONDS` / `WS_REQUIRE_REGISTERED_GAME` / `WS_REQUIRE_AUTH`，默认值 = 现状 | 随 A1–A5 | ✅ 已做 |
+
+## A7. 跨源身份断链（2025-12 修）
+
+不是安全漏洞，是**功能断链**：跨源场景下凭据取不到，导致数据落到错误的归属上。
+
+| 症状 | 根因 | 修法 |
+|---|---|---|
+| 独立站点成绩记在游客名下 | 跨源时 `localStorage` 是**游戏站点**的存储桶，读不到大厅会话 | SDK 只在**同源**时读 localStorage；跨源须显式传 `token` |
+| 嵌入路径成绩同样匿名 | 承载页转发 `/api/scores` 时没带 `Authorization` | 承载页带上会话令牌 + 登录用户用账号名上报 |
+| `registerGame` 跨源被拒 | 同上，读不到 token 就只能靠开发者 Key | 同上（显式 token / 开发者 Key 二选一） |
+| 跨源跳转丢失大厅提示 | `sessionStorage` 跨 origin 读不到 | 提示同时走 URL 参数（`?notice=`），大厅侧两通道都读 |
+
+**仍存续（架构决定，非 bug）**：跨源游戏若要代表登录用户上报成绩，
+必须由接入方显式提供令牌——浏览器不会把一个站点的凭据交给另一个站点。
+这是浏览器的安全模型，不是平台的选择。
+
 
 ## B. 中间件身份层（"统一"目前是协议统一，不是身份统一）
 
@@ -72,11 +91,13 @@
 - [x] 房间容量真相源统一（`player_counts`）
 - [x] seed 漏写 `player_counts`（内置游戏容量塌成 1）
 - [x] 宿主页深链直接访问卡"加载中"（没调 `catalog.load()`）
-- [x] 目录校验缺口 → 见 A1（**未做**）
+- [x] 目录校验缺口 → 见 A1（✅ 已做）
+- [x] 跨源身份断链（成绩/登记/提示槽）→ 见 A7（✅ 已做）
+- [x] WS 加固全套开关化 → 见 A1–A6（✅ 已做）
 
 ## G. 已有测试（改动房间/目录逻辑后必须跑）
 
-`cd backend && cargo test -p gateway` —— 13 个，零新依赖：
+`cd backend && cargo test -p gateway` —— 27 个，零新依赖：
 
 **房间域契约**（`main.rs` 的 `mod tests`）
 - `join_game_reuses_open_room_of_same_type` —— 同游戏匹配进同一房
@@ -95,8 +116,25 @@
 - `builtin_seed_writes_player_counts` —— 种子的 player_counts 必须写入、
   展示文本与集合一致、`supports_room_join` 与集合一致
 
+**平台加固**（2025-12 新增，`main.rs` 的 `mod tests`）
+- `unregistered_game_cannot_create_room` —— 未登记作品不得建房（A1）
+- `single_player_game_cannot_create_room` —— 单机作品不得建房（A1）
+- `registered_multiplayer_game_can_create_room` —— 闸门不误伤正常路径（A1）
+- `catalog_gate_can_be_disabled` —— 闸门可关，回退旧行为（A1/A6）
+- `idle_room_is_reaped_but_active_room_is_kept` —— 无活动房回收、有活动房不动（A2）
+- `game_message_refreshes_room_activity` —— 对局消息刷新活动时刻（A2）
+- `origin_allowed_when_check_disabled` —— 未开校验不拦任何来源（A4）
+- `origin_rejected_when_not_in_allowlist` —— 非白名单 origin 被拒（A4）
+- `same_origin_allowed` —— 同源放行（A4）
+- `registered_game_origin_allowed` —— 已登记作品的 origin 自动放行（A4）
+- `origin_host_port_parsing` —— origin 取 host[:port]（工具）
+- `rooms_of_ip_counts_distinct_rooms` —— 同 NAT 两人同房算 1 间（A3）
+- `room_quota_blocks_when_exceeded` —— 超配额拒绝加入（A3）
+- `percent_decoding` —— WS 令牌 query 解码（A5）
+
 > 覆盖的是本项目反复手工 E2E 验证过的行为。改房间/目录逻辑后先跑这个。
 > **前端暂无测试框架**（无 vitest/jest）—— 联机链路的验证目前靠浏览器 E2E 手工跑。
+
 
 ---
 

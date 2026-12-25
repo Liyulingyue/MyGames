@@ -443,9 +443,14 @@ export class RoomSession {
     c.on('error', (e: any) => {
       if (this.leaving) return
       const msg = e?.message || '连接出错，请重试'
-      if (e?.code === 'room_not_found' || e?.code === 'room_full') {
-        // 进房失败（房间号失效/房间已满）：退房并标 fatal——
-        // 调用方据此回大厅（组队域的失败也该回到组队域的起点，而不是掉进单人页）
+      // 进房失败（房间号失效/房间已满）与房间被回收（长时间无活动）
+      // 都是"这个房间没了"——退房并标 fatal，调用方据此回大厅（组队域的失败
+      // 也该回到组队域的起点，而不是掉进单人页）
+      if (
+        e?.code === 'room_not_found' ||
+        e?.code === 'room_full' ||
+        e?.code === 'room_expired'
+      ) {
         this.leave()
         this.fatal = msg
         this.error = msg

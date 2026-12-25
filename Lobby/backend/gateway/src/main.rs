@@ -1,7 +1,7 @@
 use axum::{
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
-        Path, Query, State,
+        ConnectInfo, Query, State,
     },
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -15,15 +15,17 @@ use protocol::{
     MessageType, PeerJoinedPayload, PeerLeftPayload, RoomPlayerInfo, RoomStatePayload,
     RoomSummary, SetRoomPublicPayload, WSMessage,
 };
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::HashMap, net::SocketAddr, sync::Arc};
 use tokio::sync::{mpsc, RwLock};
 use tower_http::cors::{Any, CorsLayer};
-use tracing::{error, info};
+use tracing::{error, info, warn};
 use utils::generate_id;
 
 mod auth;
 mod catalog;
+mod config;
 mod db;
+use config::Config;
 
 fn db_path() -> String {
     std::env::var("MYGAMES_DB").unwrap_or_else(|_| "data/mygames.db".to_string())
@@ -48,6 +50,10 @@ struct AppState {
     db: db::Db,
     /// 成绩上报限流：(用户或游客名|游戏) → 上次上报时间戳
     score_rate: tokio::sync::Mutex<HashMap<String, i64>>,
+    /// 平台配置（全部来自环境变量，缺省 = 加固前现状）
+    config: Config,
+    /// 每 IP 的当前连接数（A3 配额）
+    ip_conns: RwLock<HashMap<String, usize>>,
 }
 
 /// POST /api/scores 请求体
@@ -80,11 +86,15 @@ struct Room {
     /// 房间可见性：true = 公开（出现在 /api/rooms），false = 私密（凭房间号加入）。
     /// 由房主通过 set_room_public 切换。
     public: bool,
+    /// 最后一次活动时刻（unix 秒）——A2 TTL 用
+    last_active: i64,
 }
 
 struct Connection {
     room_id: Option<String>,
     tx: mpsc::UnboundedSender<Message>,
+    /// 连接来源 IP——A3 配额用
+    ip: Option<String>,
 }
 
 const DEFAULT_MAX_PLAYERS: usize = 4;
@@ -96,11 +106,14 @@ async fn main() {
         .with_env_filter("info")
         .init();
 
+    let config = Config::from_env();
     let state = Arc::new(AppState {
         rooms: RwLock::new(HashMap::new()),
         conns: RwLock::new(HashMap::new()),
         db: db::Db::open(&db_path()).expect("open sqlite db"),
         score_rate: tokio::sync::Mutex::new(HashMap::new()),
+        config: config.clone(),
+        ip_conns: RwLock::new(HashMap::new()),
     });
     catalog::seed(&state.db);
     auth::ensure_admin(&state.db);
@@ -108,7 +121,37 @@ async fn main() {
     if let Some(admin_id) = auth::primary_admin_id(&state.db) {
         let claimed = catalog::claim_builtins_for_admin(&state.db, admin_id);
         if claimed > 0 {
-            tracing::info!("claimed {} builtin games for admin id {}", claimed, admin_id);
+            tracing::info!("claimed {} builtin games for admin id {}", admin_id, claimed);
+        }
+    }
+    info!(
+        "gateway config: registered_game={} room_ttl={}s origin_check={} auth={} max_conns/ip={} max_rooms/ip={}",
+        config.require_registered_game,
+        config.room_ttl_secs,
+        config.require_origin,
+        config.require_auth,
+        config.max_conns_per_ip,
+        config.max_rooms_per_ip,
+    );
+
+    // A2：房间 TTL 回收——无活动房间 N 分钟自动回收（0 = 不回收）。
+    // 客户端不再操作但不关页面 → 房间长期挂着，这是要治的病。
+    {
+        let ttl = config.room_ttl_secs;
+        if ttl > 0 {
+            // 扫描间隔跟随 TTL：既要及时发现过期房间，又不必空转轮询
+            let interval = ttl.clamp(4, 60);
+            let state = Arc::clone(&state);
+            tokio::spawn(async move {
+                let mut tick = tokio::time::interval(std::time::Duration::from_secs(interval));
+                loop {
+                    tick.tick().await;
+                    reap_idle_rooms(&state, ttl).await;
+                }
+            });
+            info!("room TTL enabled: {}s (scan every {}s)", ttl, interval);
+        } else {
+            info!("room TTL disabled (WS_ROOM_TTL_SECONDS=0)");
         }
     }
 
@@ -143,17 +186,243 @@ async fn main() {
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await.unwrap();
     info!("Gateway server running on http://0.0.0.0:{port}");
 
-    axum::serve(listener, app).await.unwrap();
+    // ConnectInfo：拿到真实对端地址 → A3 的每 IP 配额需要它
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await
+    .unwrap();
+}
+
+/// A2：回收无活动房间。房间里有人但没人操作也算无活动——
+///
+/// 客户端开着页面不动，房间会一直挂在列表上。回收时把成员请出去
+/// （他们会收到 peer_left / 房间状态变化，客户端据此退出房间 UI）。
+async fn reap_idle_rooms(state: &Arc<AppState>, ttl_secs: u64) {
+    let now = now_secs() as i64;
+    let expired: Vec<String> = {
+        let rooms = state.rooms.read().await;
+        rooms
+            .values()
+            .filter(|r| now - r.last_active > ttl_secs as i64)
+            .map(|r| r.id.clone())
+            .collect()
+    };
+    for room_id in expired {
+        // 回收前再确认一次仍无活动（读锁内重查，避免与刚到的消息竞争）
+        let still_idle = {
+            let rooms = state.rooms.read().await;
+            rooms
+                .get(&room_id)
+                .map(|r| now - r.last_active > ttl_secs as i64)
+                .unwrap_or(false)
+        };
+        if !still_idle {
+            continue;
+        }
+        // 回收前先通知成员：房间没了，得让客户端知道（否则它僵在"我还在房里"）
+        let members: Vec<String> = {
+            let rooms = state.rooms.read().await;
+            rooms
+                .get(&room_id)
+                .map(|r| r.players.iter().map(|(id, _)| id.clone()).collect())
+                .unwrap_or_default()
+        };
+        for pid in &members {
+            send_error(
+                state,
+                pid,
+                "room_expired",
+                "房间长时间无活动，已被回收",
+            )
+            .await;
+        }
+        // 再解散：成员各自退房（清 room_id，并向其余成员广播 peer_left）
+        for pid in members {
+            info!("room {} idle for >{}s, dissolving", room_id, ttl_secs);
+            leave_room(state, &pid).await;
+        }
+        // 兜底：房间若仍残留（成员已空但未被移除），直接删掉
+        state.rooms.write().await.remove(&room_id);
+    }
+}
+
+/// 触碰房间活动时间（A2 TTL）——任何一条与房间相关的消息都算活动。
+async fn touch_room(state: &Arc<AppState>, room_id: &str) {
+    let now = now_secs() as i64;
+    let mut rooms = state.rooms.write().await;
+    if let Some(r) = rooms.get_mut(room_id) {
+        r.last_active = now;
+    }
+}
+
+/// A4：Origin 白名单。命中规则任一即可：
+/// - 同源请求（大厅自身页面：Origin 与 Host 同源）——始终放行；
+/// - 已在目录中登记的作品的 origin（自动从 games.url 推导）；
+/// - .env 里 WS_ALLOWED_ORIGINS 手工补充的。
+///
+/// 未启用 WS_REQUIRE_ORIGIN 时一律放行（= 加固前现状）。
+fn origin_allowed(state: &Arc<AppState>, origin: Option<&str>, host: Option<&str>) -> bool {
+    if !state.config.require_origin {
+        return true;
+    }
+    let Some(origin) = origin else {
+        // 非浏览器客户端（无 Origin）——白名单是浏览器侧的防线，不拦它
+        return true;
+    };
+    let origin = origin.trim();
+    // 同源：Origin 的 host:port 与请求 Host 相同
+    if let Some(host) = host {
+        if origin_host_port(origin) == host.trim() {
+            return true;
+        }
+    }
+    // 目录推导 + .env 补充
+    let mut allowed = catalog::registered_origins(&state.db);
+    allowed.extend(state.config.allowed_origins.iter().cloned());
+    allowed.iter().any(|o| o == origin)
+}
+
+/// 取 Origin 的 host[:port]（去掉 scheme）
+fn origin_host_port(origin: &str) -> String {
+    match origin.split_once("://") {
+        Some((_, rest)) => rest.split('/').next().unwrap_or("").to_string(),
+        None => origin.to_string(),
+    }
+}
+
+/// 客户端 IP：优先 X-Forwarded-For（仅当信任反代时），否则用对端地址。
+fn client_ip(state: &Arc<AppState>, peer: Option<SocketAddr>, headers: &axum::http::HeaderMap) -> Option<String> {
+    if state.config.trust_forwarded_for {
+        if let Some(xff) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
+            if let Some(first) = xff.split(',').next() {
+                let ip = first.trim();
+                if !ip.is_empty() {
+                    return Some(ip.to_string());
+                }
+            }
+        }
+    }
+    peer.map(|a| a.ip().to_string())
+}
+
+/// A5：WS 握手令牌鉴权。浏览器 WS 不能自定义 header，令牌走 query。
+///
+/// 令牌会出现在 access log / 代理日志里——**日志侧必须脱敏**。
+/// 返回 Some(user_id) 表示已认证；None 表示未认证（是否放行看 require_auth）。
+fn ws_authenticate(
+    state: &Arc<AppState>,
+    headers: &axum::http::HeaderMap,
+    query: &axum::http::Uri,
+) -> Option<i64> {
+    // 优先 query ?token=（浏览器 WS 唯一能带令牌的途径）
+    let mut token: Option<String> = query
+        .query()
+        .and_then(|q| {
+            q.split('&').find_map(|kv| {
+                let (k, v) = kv.split_once('=')?;
+                if k == "token" {
+                    Some(percent_decode(v))
+                } else {
+                    None
+                }
+            })
+        });
+    // 也接受 Authorization 头（非浏览器客户端可用）
+    if token.is_none() {
+        token = headers
+            .get(axum::http::header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.strip_prefix("Bearer "))
+            .map(|v| v.trim().to_string());
+    }
+    let token = token?;
+    // 复用账号层的校验：令牌无效/过期 → None
+    let mut headers2 = axum::http::HeaderMap::new();
+    if let Ok(v) = axum::http::header::HeaderValue::from_str(&format!("Bearer {token}")) {
+        headers2.insert(axum::http::header::AUTHORIZATION, v);
+    }
+    auth::authenticate(&state.db, &headers2).map(|(uid, _)| uid)
+}
+
+/// 极简 percent-decode（只处理 %XX 与 +）
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'%' if i + 2 < bytes.len() => {
+                let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("");
+                match u8::from_str_radix(hex, 16) {
+                    Ok(b) => {
+                        out.push(b);
+                        i += 3;
+                    }
+                    Err(_) => {
+                        out.push(bytes[i]);
+                        i += 1;
+                    }
+                }
+            }
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            b => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 async fn websocket_handler(
     ws: WebSocketUpgrade,
     State(state): State<Arc<AppState>>,
-) -> impl IntoResponse {
-    ws.on_upgrade(move |socket| websocket_stream(socket, state))
+    headers: axum::http::HeaderMap,
+    uri: axum::http::Uri,
+    peer: Option<ConnectInfo<SocketAddr>>,
+) -> Response {
+    let peer_addr = peer.map(|c| c.0);
+    let ip = client_ip(&state, peer_addr, &headers);
+
+    // A4：Origin 白名单（未启用则一律放行）
+    let origin = headers.get("origin").and_then(|v| v.to_str().ok());
+    let host = headers.get("host").and_then(|v| v.to_str().ok());
+    if !origin_allowed(&state, origin, host) {
+        warn!("ws rejected: origin {:?} not allowed", origin);
+        return (StatusCode::FORBIDDEN, "origin not allowed").into_response();
+    }
+
+    // A5：令牌鉴权（未启用则放行游客连接）
+    let user_id = ws_authenticate(&state, &headers, &uri);
+    if state.config.require_auth && user_id.is_none() {
+        warn!("ws rejected: auth required, no valid token");
+        return (StatusCode::UNAUTHORIZED, "auth required").into_response();
+    }
+
+    // A3：每 IP 并发连接配额
+    if state.config.max_conns_per_ip > 0 {
+        if let Some(ip) = ip.as_deref() {
+            let mut counts = state.ip_conns.write().await;
+            let cur = counts.get(ip).copied().unwrap_or(0);
+            if cur >= state.config.max_conns_per_ip {
+                warn!("ws rejected: ip {} over conn limit {}", ip, cur);
+                return (StatusCode::TOO_MANY_REQUESTS, "too many connections").into_response();
+            }
+            counts.insert(ip.to_string(), cur + 1);
+        }
+    }
+
+    let state2 = Arc::clone(&state);
+    let ip2 = ip.clone();
+    ws.on_upgrade(move |socket| websocket_stream(socket, state2, ip2, user_id))
 }
 
-async fn websocket_stream(ws: WebSocket, state: Arc<AppState>) {
+async fn websocket_stream(ws: WebSocket, state: Arc<AppState>, ip: Option<String>, _user_id: Option<i64>) {
     let (mut socket_sender, mut socket_receiver) = ws.split();
     let player_id = generate_id();
     let name = format!("Player_{}", &player_id[..4]);
@@ -173,6 +442,7 @@ async fn websocket_stream(ws: WebSocket, state: Arc<AppState>) {
         Connection {
             room_id: None,
             tx: outbound_tx.clone(),
+            ip: ip.clone(),
         },
     );
     info!("Player {} ({}) connected", player_id, name);
@@ -208,6 +478,17 @@ async fn websocket_stream(ws: WebSocket, state: Arc<AppState>) {
     // 连接结束：退出房间（广播离开）、注销连接、关闭下行
     leave_room(&state, &player_id).await;
     state.conns.write().await.remove(&player_id);
+    // A3：归还该 IP 的连接配额
+    if let Some(ip) = ip.as_deref() {
+        let mut counts = state.ip_conns.write().await;
+        if let Some(cur) = counts.get_mut(ip) {
+            if *cur > 1 {
+                *cur -= 1;
+            } else {
+                counts.remove(ip);
+            }
+        }
+    }
     outbound_tx.send(Message::Close(None)).ok();
     writer.abort();
     info!("Player {} disconnected", player_id);
@@ -288,21 +569,61 @@ async fn handle_text(state: &Arc<AppState>, player_id: &str, raw: &[u8]) -> Resu
             let relay =
                 WSMessage::new(MessageType::PeerAction, msg.payload).with_player(player_id.to_string());
             broadcast_to_room(state, player_id, relay, true).await;
+            touch_player_room(state, player_id).await;
         }
         MessageType::GameState => {
             // 哑中继：客户端（通常是权威主机）广播快照给房内其他人
             let relay =
                 WSMessage::new(MessageType::GameState, msg.payload).with_player(player_id.to_string());
             broadcast_to_room(state, player_id, relay, true).await;
+            touch_player_room(state, player_id).await;
         }
         MessageType::Chat => {
             let relay =
                 WSMessage::new(MessageType::Chat, msg.payload).with_player(player_id.to_string());
             broadcast_to_room(state, player_id, relay, true).await;
+            touch_player_room(state, player_id).await;
         }
         _ => {}
     }
     Ok(())
+}
+
+/// A3：该 IP 当前参与的**不同房间数**。
+///
+/// 按房间计而非按人头：同一 NAT 下两人同房算 1 间。
+/// 锁纪律：先取 conns 读锁拿 player→ip，再取 rooms 读锁数房间；两把锁不嵌套。
+async fn rooms_of_ip(state: &Arc<AppState>, ip: &str) -> usize {
+    let player_ips: HashMap<String, String> = {
+        let conns = state.conns.read().await;
+        conns
+            .iter()
+            .filter_map(|(pid, c)| c.ip.as_ref().map(|i| (pid.clone(), i.clone())))
+            .collect()
+    };
+    if player_ips.is_empty() {
+        return 0;
+    }
+    let rooms = state.rooms.read().await;
+    rooms
+        .values()
+        .filter(|r| {
+            r.players
+                .iter()
+                .any(|(pid, _)| player_ips.get(pid).map(|i| i == ip).unwrap_or(false))
+        })
+        .count()
+}
+
+/// A2：刷新该玩家所在房间的活动时刻（心跳 ping 不算——那是保活，不是活动）。
+async fn touch_player_room(state: &Arc<AppState>, player_id: &str) {
+    let room_id = {
+        let conns = state.conns.read().await;
+        conns.get(player_id).and_then(|c| c.room_id.clone())
+    };
+    if let Some(room_id) = room_id {
+        touch_room(state, &room_id).await;
+    }
 }
 
 /// 加入房间。target=None：按 game_type 自动分配未满房间，没有就新建（容量由首位玩家指定）；
@@ -315,8 +636,41 @@ async fn join_room(
     target: Option<String>,
     force_new: bool,
 ) {
+    // A1 目录闸门：只允许已登记且支持联机的作品开房/匹配。
+    // 凭房间号加入（target=Some）不走闸门——房间存在即说明它当初过闸。
+    if target.is_none() && state.config.require_registered_game {
+        if !catalog::room_join_allowed(&state.db, &payload.game_type) {
+            let msg = if payload.game_type.trim().is_empty() {
+                "缺少作品 id".to_string()
+            } else {
+                format!("「{}」未在目录登记或不支持联机", payload.game_type)
+            };
+            warn!("join rejected: {}", msg);
+            send_error(state, player_id, "game_not_allowed", &msg).await;
+            return;
+        }
+    }
+
     // 先退旧房（内部自持锁），再拿 rooms 写锁分房，避免嵌套获取同一把锁
     leave_room(state, player_id).await;
+
+    // A3：单 IP 同时参与的**房间数**配额（按不同房间计，不按人头计——
+    // 同一 NAT 下两人同房算 1 间，不是 2 间）。
+    let player_ip = {
+        let conns = state.conns.read().await;
+        conns.get(player_id).and_then(|c| c.ip.clone())
+    };
+    if state.config.max_rooms_per_ip > 0 {
+        if let Some(ip) = player_ip.as_deref() {
+            let cur = rooms_of_ip(state, ip).await;
+            if cur >= state.config.max_rooms_per_ip {
+                let msg = format!("你的网络地址同时参与的房间数已达上限（{}）", cur);
+                warn!("join rejected: {}", msg);
+                send_error(state, player_id, "too_many_rooms", &msg).await;
+                return;
+            }
+        }
+    }
 
     let joined: Result<(String, usize, String), (String, String)> = {
         let mut rooms = state.rooms.write().await;
@@ -326,6 +680,7 @@ async fn join_room(
                 Some(r) if r.players.len() < r.max_players => {
                     r.players
                         .push((player_id.to_string(), payload.player_name.clone()));
+                    r.last_active = now_secs() as i64;
                     Ok((r.id.clone(), r.max_players, r.game_type.clone()))
                 }
                 Some(_) => Err(("room_full".to_string(), "房间已满".to_string())),
@@ -348,6 +703,7 @@ async fn join_room(
                 Some(r) => {
                     r.players
                         .push((player_id.to_string(), payload.player_name.clone()));
+                    r.last_active = now_secs() as i64;
                     Ok((r.id.clone(), r.max_players, r.game_type.clone()))
                 }
                 None => {
@@ -369,6 +725,7 @@ async fn join_room(
                             max_players: max,
                             players,
                             public: true,
+                            last_active: now_secs() as i64,
                         },
                     );
                     info!(
@@ -985,6 +1342,11 @@ mod tests {
 
     /// 临时 SQLite（内存库不支持 WAL，故用临时文件）+ 播种内置目录
     fn test_state() -> Arc<AppState> {
+        test_state_with(test_config())
+    }
+
+    /// 带自定义配置的测试 state（配置项不同的用例各建一个）
+    fn test_state_with(config: Config) -> Arc<AppState> {
         let path = std::env::temp_dir().join(format!(
             "mygames-test-{}-{}.db",
             std::process::id(),
@@ -997,17 +1359,46 @@ mod tests {
             conns: RwLock::new(HashMap::new()),
             db,
             score_rate: tokio::sync::Mutex::new(HashMap::new()),
+            config,
+            ip_conns: RwLock::new(HashMap::new()),
         })
+    }
+
+    /// 测试用配置：闸门开（与生产缺省一致），其余加固项关掉。
+    fn test_config() -> Config {
+        Config {
+            require_registered_game: true,
+            room_ttl_secs: 0,
+            max_conns_per_ip: 0,
+            max_rooms_per_ip: 0,
+            allowed_origins: Vec::new(),
+            require_origin: false,
+            require_auth: false,
+            trust_forwarded_for: false,
+        }
+    }
+
+    /// 在测试配置上改一项
+    fn config_with(f: impl FnOnce(&mut Config)) -> Config {
+        let mut c = test_config();
+        f(&mut c);
+        c
     }
 
     /// 模拟一条已建立的 WS 连接（真实流程：websocket_stream 先注册连接，再处理进房消息）
     async fn connect(state: &Arc<AppState>, player_id: &str) {
+        connect_with_ip(state, player_id, None).await
+    }
+
+    /// 同 connect，但带来源 IP（配额相关测试用）
+    async fn connect_with_ip(state: &Arc<AppState>, player_id: &str, ip: Option<String>) {
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         state.conns.write().await.insert(
             player_id.to_string(),
             Connection {
                 room_id: None,
                 tx,
+                ip,
             },
         );
     }
@@ -1188,5 +1579,219 @@ mod tests {
             room.max_players, 2,
             "房间容量应被目录登记的上限钳制（gomoku = 2 人）"
         );
+    }
+
+    // ── A1 目录闸门 ──────────────────────────────────────────────
+
+    /// 未登记的作品不得建房（垃圾房间的来源）
+    #[tokio::test]
+    async fn unregistered_game_cannot_create_room() {
+        let state = test_state();
+        join(&state, "p1", "A", "not-in-catalog", Some(2)).await;
+        assert!(
+            room_of(&state, "p1").await.is_none(),
+            "未登记的作品不应能建房"
+        );
+        let rooms = state.rooms.read().await;
+        assert!(
+            rooms.is_empty(),
+            "闸门应把垃圾房间挡在门外（实际房间数 {}）",
+            rooms.len()
+        );
+    }
+
+    /// 单机作品（supports_room_join=0）不得建房
+    #[tokio::test]
+    async fn single_player_game_cannot_create_room() {
+        let state = test_state();
+        // pose-cars 登记为 [1] → supports_room_join=0
+        join(&state, "p1", "A", "pose-cars", Some(2)).await;
+        assert!(
+            room_of(&state, "p1").await.is_none(),
+            "单机作品不应能建房"
+        );
+    }
+
+    /// 闸门放行已登记且支持联机的作品（不得误伤正常路径）
+    #[tokio::test]
+    async fn registered_multiplayer_game_can_create_room() {
+        let state = test_state();
+        join(&state, "p1", "A", "pose-snake-2", Some(2)).await;
+        assert!(
+            room_of(&state, "p1").await.is_some(),
+            "已登记的多人作品应能建房"
+        );
+    }
+
+    /// 闸门可通过 env 关闭（退回加固前行为）
+    #[tokio::test]
+    async fn catalog_gate_can_be_disabled() {
+        let state = test_state_with(config_with(|c| c.require_registered_game = false));
+        join(&state, "p1", "A", "not-in-catalog", Some(2)).await;
+        assert!(
+            room_of(&state, "p1").await.is_some(),
+            "闸门关闭后应回到旧行为（任何类型都能建房）"
+        );
+    }
+
+    // ── A2 房间 TTL ──────────────────────────────────────────────
+
+    /// 无活动房间被 TTL 回收（有活动的不能动）
+    #[tokio::test]
+    async fn idle_room_is_reaped_but_active_room_is_kept() {
+        let state = test_state();
+        join(&state, "p1", "A", "gomoku", Some(2)).await;
+        let room_id = room_of(&state, "p1").await.unwrap();
+
+        // 把这个房间的"最后活动"推到过去 → 视为无活动
+        {
+            let mut rooms = state.rooms.write().await;
+            let r = rooms.get_mut(&room_id).unwrap();
+            r.last_active = now_secs() as i64 - 10_000;
+        }
+        // 另一个房间保持新鲜
+        join(&state, "p2", "B", "pose-snake-2", Some(2)).await;
+        let fresh_room = room_of(&state, "p2").await.unwrap();
+
+        reap_idle_rooms(&state, 1800).await;
+
+        let rooms = state.rooms.read().await;
+        assert!(
+            !rooms.contains_key(&room_id),
+            "无活动房间应被回收"
+        );
+        assert!(
+            rooms.contains_key(&fresh_room),
+            "有活动的房间不应被回收"
+        );
+    }
+
+    /// 房间内一条消息即算活动（心跳 ping 不算）
+    #[tokio::test]
+    async fn game_message_refreshes_room_activity() {
+        let state = test_state();
+        join(&state, "p1", "A", "gomoku", Some(2)).await;
+        let room_id = room_of(&state, "p1").await.unwrap();
+
+        // 人为把活动时间推到过去
+        {
+            let mut rooms = state.rooms.write().await;
+            rooms.get_mut(&room_id).unwrap().last_active = now_secs() as i64 - 5_000;
+        }
+        // 发一条对局输入 → 活动时刻应被刷新
+        let msg = WSMessage::new(MessageType::PlayerAction, serde_json::json!({"t":"move"}));
+        handle_text(&state, "p1", &serde_json::to_vec(&msg).unwrap()).await.unwrap();
+
+        let rooms = state.rooms.read().await;
+        let last = rooms.get(&room_id).unwrap().last_active;
+        assert!(
+            now_secs() as i64 - last < 5,
+            "对局消息应刷新房间活动时刻（差 {} 秒）",
+            now_secs() as i64 - last
+        );
+    }
+
+    // ── A4 Origin 白名单 ─────────────────────────────────────────
+
+    /// 未启用 Origin 校验时一律放行（= 加固前行为）
+    #[tokio::test]
+    async fn origin_allowed_when_check_disabled() {
+        let state = test_state();
+        assert!(
+            origin_allowed(&state, Some("https://evil.example"), Some("lobby.example")),
+            "未启用时不应拦任何 origin"
+        );
+    }
+
+    /// 启用后：非白名单 origin 被拒
+    #[tokio::test]
+    async fn origin_rejected_when_not_in_allowlist() {
+        let state = test_state_with(config_with(|c| c.require_origin = true));
+        assert!(
+            !origin_allowed(&state, Some("https://evil.example"), Some("lobby.example")),
+            "非白名单 origin 应被拒"
+        );
+    }
+
+    /// 启用后：同源 origin 放行（大厅自己的页面）
+    #[tokio::test]
+    async fn same_origin_allowed() {
+        let state = test_state_with(config_with(|c| c.require_origin = true));
+        assert!(
+            origin_allowed(&state, Some("http://lobby.example"), Some("lobby.example")),
+            "同源请求应放行"
+        );
+    }
+
+    /// 启用后：目录里登记的作品 origin 放行（自动推导）
+    #[tokio::test]
+    async fn registered_game_origin_allowed() {
+        let state = test_state_with(config_with(|c| c.require_origin = true));
+        // embed-demo 登记为 /embed-demo.html（站内路径）→ 无 origin
+        // pingpong 登记为 http://localhost:5180 → 有 origin
+        assert!(
+            origin_allowed(&state, Some("http://localhost:5180"), Some("lobby.example")),
+            "已登记作品的 origin 应放行"
+        );
+    }
+
+    /// origin 取 host[:port]（比较用）
+    #[test]
+    fn origin_host_port_parsing() {
+        assert_eq!(origin_host_port("https://a.example:8443"), "a.example:8443");
+        assert_eq!(origin_host_port("http://b.example"), "b.example");
+        assert_eq!(origin_host_port("http://c.example/path"), "c.example");
+    }
+
+    // ── A5/A3 配额 ───────────────────────────────────────────────
+
+    /// 每 IP 同时参与的房间数按"不同房间"计（同一 NAT 两人同房 = 1 间）
+    #[tokio::test]
+    async fn rooms_of_ip_counts_distinct_rooms() {
+        let state = test_state();
+        connect_with_ip(&state, "p1", Some("10.0.0.1".into())).await;
+        connect_with_ip(&state, "p2", Some("10.0.0.1".into())).await;
+        // 两人进同一间
+        join_room(&state, "p1", payload("A", "gomoku", Some(2)), None, false).await;
+        join_room(&state, "p2", payload("B", "gomoku", Some(2)), None, false).await;
+        assert_eq!(
+            rooms_of_ip(&state, "10.0.0.1").await,
+            1,
+            "两人同房应算 1 间，不是 2 间"
+        );
+        // 再开一间 → 2 间
+        join_room(&state, "p1", payload("A", "gomoku", Some(2)), None, true).await;
+        assert_eq!(rooms_of_ip(&state, "10.0.0.1").await, 2);
+    }
+
+    /// 超过每 IP 房间配额 → 拒绝加入
+    #[tokio::test]
+    async fn room_quota_blocks_when_exceeded() {
+        let state = test_state_with(config_with(|c| c.max_rooms_per_ip = 1));
+
+        connect_with_ip(&state, "p1", Some("10.0.0.2".into())).await;
+        join_room(&state, "p1", payload("A", "gomoku", Some(2)), None, false).await;
+        assert!(room_of(&state, "p1").await.is_some(), "第一间应放行");
+
+        // 同一 IP 再开第二间 → 被拒
+        connect_with_ip(&state, "p2", Some("10.0.0.2".into())).await;
+        join_room(&state, "p2", payload("B", "gomoku", Some(2)), None, true).await;
+        assert!(
+            room_of(&state, "p2").await.is_none(),
+            "超过每 IP 房间配额应被拒绝"
+        );
+    }
+
+    // ── 工具 ─────────────────────────────────────────────────────
+
+    /// percent-decode：WS 令牌走 query，必��能正确解码
+    #[test]
+    fn percent_decoding() {
+        assert_eq!(percent_decode("abc"), "abc");
+        assert_eq!(percent_decode("a%20b"), "a b");
+        assert_eq!(percent_decode("a+b"), "a b");
+        assert_eq!(percent_decode("%E4%B8%AD"), "中");
+        // 非法转义不 panic，原样保留
+        assert_eq!(percent_decode("%zz"), "%zz");
     }
 }

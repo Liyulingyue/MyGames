@@ -62,9 +62,32 @@ function install(): void {
   if (w.parent === w) return
   const parentWin = w.parent as Window
 
+  /**
+   * 大厅 origin——**钉死**后只信这个来源。
+   *
+   * 为什么要钉：嵌入通道的载荷（身份、房间、成绩）是有价值的，
+   * 而 postMessage 本身不校验来源。若放任任何来源，第三方页面把自己
+   * 的页面 iframe 套进游戏，就能伪造 lobby:room / lobby:begin / 成绩。
+   *
+   * 钉死流程：只接受「父窗口」发来的消息（ev.source 必须是 parent），
+   * 并从第一条消息的 lobby_url（大厅自报地址）确定 origin，此后只认它。
+   * 大厅没给 lobby_url 时，退化为钉住首个来源 origin。
+   */
+  let pinnedOrigin: string | null = null
+
+  /** 从 URL 取 origin（取不到返回 null） */
+  function originOf(url: string): string | null {
+    try {
+      return new URL(url).origin
+    } catch {
+      return null
+    }
+  }
+
   const post = (msg: unknown) => {
     try {
-      parentWin.postMessage(msg, '*')
+      // 已钉死 → 定向投递；未钉死（大厅还没自报地址）→ 只能用 '*'
+      parentWin.postMessage(msg, pinnedOrigin ?? '*')
     } catch {
       /* 跨源异常时静默 */
     }
@@ -76,7 +99,7 @@ function install(): void {
   /** 大厅地址——由大厅在 lobby:hello 里主动告知（跨源时读不到 parent.location） */
   let lobbyOrigin: string | null = null
 
-  const emit = (event: string, payload?: unknown) => {
+  const emit = (event: string, payload?: any) => {
     handlers[event]?.forEach((cb) => {
       try {
         cb(payload)
@@ -87,9 +110,27 @@ function install(): void {
   }
 
   w.addEventListener('message', (ev: MessageEvent) => {
+    // ① 只信父窗口（身份判定：别的窗口即使知道协议也进不来）
+    if (ev.source !== parentWin) return
+    // ② 已钉死 origin → 只认它
+    if (pinnedOrigin && ev.origin !== pinnedOrigin) return
+
     const d = (ev.data || {}) as any
     switch (d.type) {
       case 'lobby:hello': {
+        // 大厅自报地址 → 钉死来源 origin（此后任何其他来源的消息一律丢弃）
+        if (d.lobby_url) {
+          const o = originOf(String(d.lobby_url))
+          if (o) {
+            // 大厅报了自己的 origin → 来源必须与之相符，否则不予采信
+            if (pinnedOrigin && o !== pinnedOrigin) return
+            pinnedOrigin = o
+          }
+        }
+        if (!pinnedOrigin) {
+          // 大厅没报地址：钉住首个来源（配合上面的 ev.source 判定已足够）
+          pinnedOrigin = ev.origin || null
+        }
         player.name = d.player_name || null
         player.gameId = d.game_id || null
         // 大厅地址：大厅主动告知（跨源 iframe 读不到 parent.location）

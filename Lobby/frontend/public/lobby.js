@@ -600,7 +600,7 @@ var LobbySDK = (function(exports) {
 			c.on("error", (e) => {
 				if (this.leaving) return;
 				const msg = e?.message || "连接出错，请重试";
-				if (e?.code === "room_not_found" || e?.code === "room_full") {
+				if (e?.code === "room_not_found" || e?.code === "room_full" || e?.code === "room_expired") {
 					this.leave();
 					this.fatal = msg;
 					this.error = msg;
@@ -640,8 +640,35 @@ var LobbySDK = (function(exports) {
 		const q = new URLSearchParams();
 		if (params.game) q.set("game", params.game);
 		if (params.room) q.set("room", params.room);
+		const n = pendingNotice();
+		if (n) q.set(NOTICE_PARAM, n);
 		const qs = q.toString();
 		return qs ? `${base}?${qs}` : base;
+	}
+	/**
+	* 大厅提示的传递槽：游戏页 → 大厅。
+	*
+	* 两条通道（各有分工）：
+	*   - sessionStorage：同源跳转，干净且不暴露在 URL 里；
+	*   - URL 参数 `?notice=`：跨源跳转（sessionStorage 跨 origin 读不到）。
+	*
+	* 跨源时只有 URL 通道可用，所以大厅侧必须同时读两者。
+	*/
+	const NOTICE_KEY = "mygames_lobby_notice";
+	/** URL 通道的参数名（与 NOTICE_KEY 语义相同） */
+	const NOTICE_PARAM = "notice";
+	/**
+	* 待传递的提示消息（跨源跳转用；读 sessionStorage 槽）。
+	*
+	* 提示文本会出现在 URL 里——只放给人看的短句（如「房间已解散」），
+	* 不放任何敏感信息。
+	*/
+	function pendingNotice() {
+		try {
+			return sessionStorage.getItem(NOTICE_KEY) ?? "";
+		} catch {
+			return "";
+		}
 	}
 	//#endregion
 	//#region packages/game-sdk/src/score.ts
@@ -665,13 +692,44 @@ var LobbySDK = (function(exports) {
 			return false;
 		}
 	}
+	/**
+	* 大厅地址的 origin（与大厅同源则返回 location.origin）。
+	* 用于判断"我们和大厅是不是同一个存储桶"。
+	*/
+	function lobbyOrigin(baseUrl) {
+		if (typeof location === "undefined") return null;
+		try {
+			return new URL(baseUrl || location.origin, location.origin).origin;
+		} catch {
+			return null;
+		}
+	}
+	/**
+	* 解析用于成绩上报的令牌。
+	*
+	* **跨源时绝不读 localStorage** —— 那是游戏自己站点的存储桶，里面的
+	* `mygames_token` 不是大厅的会话令牌（可能是同名的其它东西，误发即泄露）。
+	* 跨源场景要带账号身份，只能由接入方显式传入 token。
+	*/
+	function resolveToken(explicit, baseUrl) {
+		if (explicit) return explicit;
+		if (typeof location === "undefined") return null;
+		const lo = lobbyOrigin(baseUrl);
+		if (!lo || lo !== location.origin) return null;
+		try {
+			return localStorage.getItem("mygames_token");
+		} catch {
+			return null;
+		}
+	}
 	/** 玩家名：优先 URL ?player=，其次登录用户名，最后"玩家" */
-	function resolvePlayerName() {
+	function resolvePlayerName(baseUrl) {
 		try {
 			const p = new URLSearchParams(window.location.search).get("player");
 			if (p) return p.slice(0, 32);
 		} catch {}
-		try {
+		const lo = lobbyOrigin(baseUrl);
+		if (lo && typeof location !== "undefined" && lo === location.origin) try {
 			const raw = localStorage.getItem("mygames_user");
 			if (raw) {
 				const u = JSON.parse(raw);
@@ -679,13 +737,6 @@ var LobbySDK = (function(exports) {
 			}
 		} catch {}
 		return "玩家";
-	}
-	function authToken() {
-		try {
-			return localStorage.getItem("mygames_token");
-		} catch {
-			return null;
-		}
 	}
 	/**
 	* 上报一次成绩。
@@ -699,7 +750,7 @@ var LobbySDK = (function(exports) {
 			error: "未开启成绩上报"
 		};
 		try {
-			const token = authToken();
+			const token = resolveToken(opts.token, opts.baseUrl);
 			const d = await (await fetch(`${(opts.baseUrl ?? "").replace(/\/+$/, "")}/api/scores`, {
 				method: "POST",
 				headers: {
@@ -708,7 +759,7 @@ var LobbySDK = (function(exports) {
 				},
 				body: JSON.stringify({
 					game_type: gameId,
-					player_name: opts.playerName ?? resolvePlayerName(),
+					player_name: opts.playerName ?? resolvePlayerName(opts.baseUrl),
 					score: Math.max(0, Math.floor(score))
 				})
 			})).json().catch(() => ({}));
@@ -754,8 +805,15 @@ var LobbySDK = (function(exports) {
 			return null;
 		}
 	}
-	function readToken() {
+	/**
+	* 读取大厅会话令牌——**仅同源时读**。
+	*
+	* 跨源部署时，localStorage 属于游戏自己的站点，里面的同名 key 不是大厅的
+	* 会话令牌（可能是别的用途的东西，误发即泄露）。跨源接入方应显式传 token。
+	*/
+	function readToken(lobbyBase) {
 		try {
+			if (new URL(lobbyBase).origin !== location.origin) return null;
 			return localStorage.getItem(TOKEN_KEY);
 		} catch {
 			return null;
@@ -781,6 +839,7 @@ var LobbySDK = (function(exports) {
 			this.playerName = opts.playerName || qs("player") || makeGuestName();
 			this.devKey = opts.devKey || null;
 			this.lobbyUrl = resolveBaseUrl(opts.lobbyUrl);
+			this.token = opts.token || readToken(this.lobbyUrl);
 			this.client = new LobbyClient({
 				url: wsUrlForLobby(this.lobbyUrl),
 				rejoin: opts.reconnect !== false
@@ -864,9 +923,8 @@ var LobbySDK = (function(exports) {
 		/** 登记游戏（免填表）：用开发者 Key 或登录令牌完成归属 */
 		registerGame(meta = {}) {
 			const headers = { "Content-Type": "application/json" };
-			const token = readToken();
 			if (this.devKey) headers["X-Dev-Key"] = this.devKey;
-			else if (token) headers["Authorization"] = "Bearer " + token;
+			else if (this.token) headers["Authorization"] = "Bearer " + this.token;
 			return fetch(`${this.lobbyUrl}/api/games/submit`, {
 				method: "POST",
 				headers,
@@ -889,7 +947,8 @@ var LobbySDK = (function(exports) {
 		reportScore(score) {
 			return reportScore(this.gameId, score, {
 				baseUrl: this.lobbyUrl,
-				playerName: this.playerName
+				playerName: this.playerName,
+				token: this.token
 			});
 		}
 		/** 当前玩家（进房后有 playerId / 房间号） */
